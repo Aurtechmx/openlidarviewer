@@ -334,7 +334,7 @@ function echoRoom(): Float32Array {
 }
 
 describe('extractFloorPlan — centerline pass end-to-end', () => {
-  const model = extractFloorPlan(echoRoom(), { upAxis: 'z' });
+  const model = extractFloorPlan(echoRoom(), { upAxis: 'z', fittedWalls: false });
 
   it('collapses the double-wall echo and says so', () => {
     expect(model.thicknessNormalized).toBe(true);
@@ -365,7 +365,7 @@ describe('extractFloorPlan — centerline pass end-to-end', () => {
         }
         return Float32Array.from(t);
       })(),
-      { upAxis: 'z' },
+      { upAxis: 'z', fittedWalls: false },
     );
     expect(clean.thicknessNormalized).toBe(false);
     expect(clean.reasons.some((r) => /collapsed onto its centerline/i.test(r))).toBe(false);
@@ -374,7 +374,7 @@ describe('extractFloorPlan — centerline pass end-to-end', () => {
 });
 
 describe('floorPlanSvg — gap rendering', () => {
-  const model = extractFloorPlan(echoRoom(), { upAxis: 'z' });
+  const model = extractFloorPlan(echoRoom(), { upAxis: 'z', fittedWalls: false });
 
   it('renders unknown gaps as a dashed line and doorways as open gaps', () => {
     const withUnknown = {

@@ -89,7 +89,7 @@ export function floorPlanConfidence(model: FloorPlanModel): FloorPlanConfidence 
     roomsLabel,
     roomCount,
     walls,
-    openings: model.doorways.length,
+    openings: model.openings?.length ?? model.doorways.length,
     weakWallPct,
   };
 }

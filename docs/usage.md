@@ -304,7 +304,9 @@ On stairs, split levels and sloping or tilted interiors the cut can pass through
 
 When the unit is known and one level has a broad flat floor and ceiling, parallel within 25 mm across the room, the ceiling height comes from planes fitted to both. The panel then adds the perpendicular spacing, the tilt from the scan up axis and the share of the plan that supports the fit. Otherwise the height comes from the two heights where most points gather, which reads low in a tilted scan.
 
-The floor plan on the space report and the Floor plan preview sheet carry "Extent of traced walls: W x D": the extent of the walls traced from the scan, along the plan's X and Y axes, not the scan's size. The report's L and W follow the footprint's own orientation, so the two pairs differ when the footprint is turned against the plan axes or walls are traced over part of the scan.
+The floor plan on the space report and the Floor plan preview sheet carry "Extent of traced walls: W x D": the extent of the walls on the plan, along the plan's own X and Y axes, not the scan's size. The report's L and W follow the footprint's own orientation, so the two pairs differ when the footprint is turned against the plan axes or walls are traced over part of the scan.
+
+A building with straight walls at right angles is drawn from lines fitted to its wall faces, in a band just under the lowest ceiling, and turned so its walls run square to the page. The sheet states the turn. Room sizes are measured between the scanned faces. Openings come from the same faces: a gap down to the floor is a doorway, a passage or full-height glazing, and a gap over a sill is a window. A closed door flush with its wall, or an opening behind a cabinet or a curtain, reads as wall. A tall wardrobe or a shower screen can be drawn as a wall. Set Walls to As-is, or turn Adaptive height off, to get the traced plan.
 
 ## Annotating
 

@@ -131,7 +131,7 @@ function grid(mask: number[], cols: number, rows: number): OccupancyGrid {
 // ── 1. Door-leaf arcs + title block ─────────────────────────────────────────
 
 describe('door-leaf arcs: one swing symbol per classified doorway', () => {
-  const model = extractFloorPlan(rectRoom([[4.5, 5.5]]), { upAxis: 'z' });
+  const model = extractFloorPlan(rectRoom([[4.5, 5.5]]), { upAxis: 'z', fittedWalls: false });
   const svg = floorPlanSvg(model, { title: 'door room', unitSystem: 'metric' });
 
   it('the pipeline classified the 1 m gap as a doorway (precondition)', () => {
@@ -158,14 +158,14 @@ describe('door-leaf arcs: one swing symbol per classified doorway', () => {
   });
 
   it('draws two arcs for two doors', () => {
-    const two = extractFloorPlan(rectRoom([[2.0, 3.0], [6.5, 7.5]]), { upAxis: 'z' });
+    const two = extractFloorPlan(rectRoom([[2.0, 3.0], [6.5, 7.5]]), { upAxis: 'z', fittedWalls: false });
     expect(two.doorways).toHaveLength(2);
     const svg2 = floorPlanSvg(two, { unitSystem: 'metric' });
     expect(svg2.match(/class="door-arc"/g) ?? []).toHaveLength(2);
   });
 
   it('no door symbols without classified doorways', () => {
-    const plain = extractFloorPlan(rectRoom(), { upAxis: 'z' });
+    const plain = extractFloorPlan(rectRoom(), { upAxis: 'z', fittedWalls: false });
     expect(plain.doorways).toHaveLength(0);
     expect(floorPlanSvg(plain, {})).not.toContain('door-arc');
   });
@@ -184,7 +184,7 @@ describe('door-leaf arcs: one swing symbol per classified doorway', () => {
   });
 
   it('the honest empty sheet carries no title block', () => {
-    const empty = extractFloorPlan(Float32Array.from([0, 0, 0, 1, 1, 1]), { upAxis: 'z' });
+    const empty = extractFloorPlan(Float32Array.from([0, 0, 0, 1, 1, 1]), { upAxis: 'z', fittedWalls: false });
     expect(floorPlanSvg(empty, {})).not.toContain('title-block');
   });
 });
@@ -192,7 +192,7 @@ describe('door-leaf arcs: one swing symbol per classified doorway', () => {
 // ── 2. Approximate region areas ─────────────────────────────────────────────
 
 describe('region area labels: floor-fill polygon areas, honestly approximate', () => {
-  const model = extractFloorPlan(rectRoom(), { upAxis: 'z' });
+  const model = extractFloorPlan(rectRoom(), { upAxis: 'z', fittedWalls: false });
   // The v0.4.6 room segmentation supersedes the scanned-floor region labels
   // whenever real rooms exist; the region-label path is the 'unsegmented'
   // fallback (rooms could not be reliably separated). It is pinned via a model
@@ -230,7 +230,7 @@ describe('region area labels: floor-fill polygon areas, honestly approximate', (
     // the multi-room schedule is exercised with a genuinely PARTITIONED scan
     // (a divider + door → two distinct rooms). The room labels + schedule then
     // supersede the approximate region labels exactly as before.
-    const twoRoom = extractFloorPlan(twoRoomCloud([3.5, 4.4]), { upAxis: 'z' });
+    const twoRoom = extractFloorPlan(twoRoomCloud([3.5, 4.4]), { upAxis: 'z', fittedWalls: false });
     expect(twoRoom.roomSegmentation).toBe('rooms');
     expect(twoRoom.rooms).toHaveLength(2); // the engine partitioned the space
     const withRooms = floorPlanSvg(twoRoom, { unitSystem: 'metric' });
@@ -299,7 +299,7 @@ describe('region area labels: floor-fill polygon areas, honestly approximate', (
     expect(imp).toMatch(/Approx\. region areas .*: \d+ sq ft/);
     // Room labels and the schedule follow the unit system too (partitioned
     // scan — FIX 1: a single open room reads as 'open-space' instead).
-    const impRooms = floorPlanSvg(extractFloorPlan(twoRoomCloud([3.5, 4.4]), { upAxis: 'z' }), {
+    const impRooms = floorPlanSvg(extractFloorPlan(twoRoomCloud([3.5, 4.4]), { upAxis: 'z', fittedWalls: false }), {
       unitSystem: 'imperial',
     });
     expect(impRooms).toMatch(/Room 1 · \d+ sq ft/);
@@ -335,7 +335,7 @@ describe('ringObservedFraction: outline support in the pre-close mask', () => {
   });
 
   it('the real pipeline threads per-ring fractions aligned with wallRings', () => {
-    const model = extractFloorPlan(rectRoom(), { upAxis: 'z' });
+    const model = extractFloorPlan(rectRoom(), { upAxis: 'z', fittedWalls: false });
     expect(model.wallRingObservedFrac).toHaveLength(model.wallRings.length);
     // A cleanly sampled synthetic room is solidly observed.
     expect(Math.max(...model.wallRingObservedFrac)).toBeGreaterThan(OBSERVED_FRAC_MIN);

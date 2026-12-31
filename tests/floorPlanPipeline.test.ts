@@ -115,7 +115,7 @@ function distToRings(p: readonly [number, number], model: FloorPlanModel): numbe
 }
 
 describe('extractFloorPlan: rectangular room with a 1 m door', () => {
-  const model = extractFloorPlan(rectRoom({ door: [4.5, 5.5] }), { upAxis: 'z' });
+  const model = extractFloorPlan(rectRoom({ door: [4.5, 5.5] }), { upAxis: 'z', fittedWalls: false });
 
   it('uses the wall band and snaps to the two dominant axes', () => {
     expect(model.usedWallBand).toBe(true);
@@ -178,7 +178,7 @@ describe('extractFloorPlan: rectangular room with a 1 m door', () => {
 });
 
 describe('extractFloorPlan: L-shaped room', () => {
-  const model = extractFloorPlan(lRoom(), { upAxis: 'z' });
+  const model = extractFloorPlan(lRoom(), { upAxis: 'z', fittedWalls: false });
 
   it('traces the L outline including the inner (reflex) corner', () => {
     expect(model.wallRings.length).toBeGreaterThanOrEqual(1);
@@ -209,7 +209,7 @@ describe('extractFloorPlan: L-shaped room', () => {
 
 describe('extractFloorPlan: robustness and fallbacks', () => {
   it('survives 50% wall dropout (morphology closes the scan gaps)', () => {
-    const model = extractFloorPlan(rectRoom({ wallKeep: 0.5 }), { upAxis: 'z' });
+    const model = extractFloorPlan(rectRoom({ wallKeep: 0.5 }), { upAxis: 'z', fittedWalls: false });
     expect(model.wallRings.length).toBeGreaterThanOrEqual(1);
     // Walk each wall plane: every probe must still find wall geometry nearby
     // — the dropped-out cells were healed by the morphological close.
@@ -235,7 +235,7 @@ describe('extractFloorPlan: robustness and fallbacks', () => {
     // (the 5th percentile of z ≈ the wall bottoms at ~0.125 m) anchor the
     // band, so the walls are still traced from a clean wall-height slice.
     // The floor FILL stays off — a percentile anchor never claims a floor.
-    const model = extractFloorPlan(rectRoom({ withFloor: false }), { upAxis: 'z' });
+    const model = extractFloorPlan(rectRoom({ withFloor: false }), { upAxis: 'z', fittedWalls: false });
     expect(model.usedWallBand).toBe(true);
     expect(model.floorBasis).toBe('percentile');
     expect(model.floorAreaM2).toBeNull();
@@ -259,7 +259,7 @@ describe('extractFloorPlan: robustness and fallbacks', () => {
       for (let x = 0; x <= 10 + 1e-9; x += STEP) { t.push(x, 0, z); t.push(x, 8, z); }
       for (let y = STEP; y < 8 - 1e-9; y += STEP) { t.push(0, y, z); t.push(10, y, z); }
     }
-    const model = extractFloorPlan(Float32Array.from(t), { upAxis: 'z' });
+    const model = extractFloorPlan(Float32Array.from(t), { upAxis: 'z', fittedWalls: false });
     expect(model.usedWallBand).toBe(true);
     expect(model.floorBasis).toBe('histogram');
     expect(model.reasons.join(' ')).toMatch(/0\.4–2\.4 m/);
@@ -271,7 +271,7 @@ describe('extractFloorPlan: robustness and fallbacks', () => {
     const t: number[] = [];
     for (let x = 0; x <= 10 + 1e-9; x += STEP)
       for (let y = 0; y <= 8 + 1e-9; y += STEP) t.push(x, y, 0);
-    const model = extractFloorPlan(Float32Array.from(t), { upAxis: 'z' });
+    const model = extractFloorPlan(Float32Array.from(t), { upAxis: 'z', fittedWalls: false });
     expect(model.usedWallBand).toBe(false);
     expect(model.floorBasis).toBe('none');
     expect(model.reasons.join(' ')).toMatch(/full-height point density/);
@@ -281,7 +281,7 @@ describe('extractFloorPlan: robustness and fallbacks', () => {
     const rnd = lcg(7);
     const t: number[] = [];
     for (let i = 0; i < 150; i++) t.push(rnd() * 10, rnd() * 8, rnd() * 2.5);
-    const model = extractFloorPlan(Float32Array.from(t), { upAxis: 'z' });
+    const model = extractFloorPlan(Float32Array.from(t), { upAxis: 'z', fittedWalls: false });
     expect(model.wallRings).toHaveLength(0);
     expect(model.floorRings).toHaveLength(0);
     expect(model.floorAreaM2).toBeNull();
@@ -302,17 +302,17 @@ describe('extractFloorPlan: robustness and fallbacks', () => {
       for (let y = STEP; y < D - 1e-9; y += STEP) { t.push(0, y, z); t.push(W, y, z); }
     }
     const cloud = Float32Array.from(t);
-    const adapt = extractFloorPlan(cloud, { upAxis: 'z', adaptiveBand: true });
+    const adapt = extractFloorPlan(cloud, { upAxis: 'z', fittedWalls: false, adaptiveBand: true });
     expect(adapt.bandBasis).toBe('adaptive');
     expect(adapt.bandLowUsedM).toBeGreaterThanOrEqual(1.5);
     expect(adapt.reasons.join(' ')).toMatch(/re-centred on the densest wall-return height/);
 
-    const noSnap = extractFloorPlan(cloud, { upAxis: 'z', snapMode: 'off' });
+    const noSnap = extractFloorPlan(cloud, { upAxis: 'z', fittedWalls: false, snapMode: 'off' });
     expect(noSnap.snappedToAxes).toBe(false);
     expect(noSnap.reasons.join(' ')).toMatch(/Axis snapping disabled \(SNAP_MODE off\)/);
 
     // adaptiveBand:false pins the fixed band wording (no re-centre note).
-    const fixed = extractFloorPlan(cloud, { upAxis: 'z', adaptiveBand: false });
+    const fixed = extractFloorPlan(cloud, { upAxis: 'z', fittedWalls: false, adaptiveBand: false });
     expect(fixed.bandBasis).toBe('fixed');
     expect(fixed.reasons.join(' ')).not.toMatch(/re-centred on the densest/);
   });
@@ -348,7 +348,7 @@ function twoRooms(): Float32Array {
 }
 
 describe('extractFloorPlan: multi-room interior', () => {
-  const model = extractFloorPlan(twoRooms(), { upAxis: 'z' });
+  const model = extractFloorPlan(twoRooms(), { upAxis: 'z', fittedWalls: false });
 
   it('keeps EVERY loop above the speckle floor: both room interiors survive', () => {
     // One connected wall mask ⇒ one outer boundary + one hole PER ROOM:
@@ -388,7 +388,7 @@ describe('extractFloorPlan: sparse strided gather (the 360 multi-room case)', ()
   // multi-room scan. At the old fixed ≤ 5 cm cell that is ~1 return per wall
   // cell: the ≥ 2 density threshold starved the mask into speckle and the
   // plan fragmented. The cell must GROW to carry the threshold.
-  const model = extractFloorPlan(rectRoom({ wallKeep: 0.04 }), { upAxis: 'z' });
+  const model = extractFloorPlan(rectRoom({ wallKeep: 0.04 }), { upAxis: 'z', fittedWalls: false });
 
   it('grows the mask cell beyond 5 cm instead of fragmenting', () => {
     expect(model.wallRings.length).toBeGreaterThanOrEqual(1);
@@ -430,7 +430,7 @@ describe('extractFloorPlan: 360 noise arm (outlier tail)', () => {
     }
     return Float32Array.from(t);
   }
-  const model = extractFloorPlan(roomWithArm(), { upAxis: 'z' });
+  const model = extractFloorPlan(roomWithArm(), { upAxis: 'z', fittedWalls: false });
 
   it('clips the arm: the plan extents are the ROOM, not the tail', () => {
     expect(model.widthM).toBeLessThan(11);
@@ -451,7 +451,7 @@ describe('extractFloorPlan: 360 noise arm (outlier tail)', () => {
 });
 
 describe('floorPlanSvg', () => {
-  const model = extractFloorPlan(rectRoom({ door: [4.5, 5.5] }), { upAxis: 'z' });
+  const model = extractFloorPlan(rectRoom({ door: [4.5, 5.5] }), { upAxis: 'z', fittedWalls: false });
 
   it('renders the architectural sheet with metric-first labels', () => {
     const svg = floorPlanSvg(model, { title: 'My Room', unitSystem: 'metric' });
@@ -483,7 +483,7 @@ describe('floorPlanSvg', () => {
   });
 
   it('states the empty case instead of drawing a fake plan', () => {
-    const empty = extractFloorPlan(Float32Array.from([0, 0, 0, 1, 1, 1]), { upAxis: 'z' });
+    const empty = extractFloorPlan(Float32Array.from([0, 0, 0, 1, 1, 1]), { upAxis: 'z', fittedWalls: false });
     const svg = floorPlanSvg(empty, { title: 'Empty' });
     expect(svg).toContain('No wall structure could be traced');
     expect(svg).toMatch(/Too few points/);

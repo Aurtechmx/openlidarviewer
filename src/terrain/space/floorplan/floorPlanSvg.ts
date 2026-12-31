@@ -94,6 +94,11 @@ export function planNoteText(n: FloorPlanNote, w: PlanWords = words): string {
     case 'no-outline': return t('noOutline');
     case 'suitability': return t('suitability');
     case 'openings': return t('openings');
+    case 'line-walls': return t('lineWalls', { low: fx(n.low, 1), high: fx(n.high, 1), residual: int(n.residualMm) });
+    case 'line-one-face': return t('lineOneFace', { count: int(n.count), of: int(n.of) });
+    case 'line-openings': return t('lineOpenings', { doors: int(n.doors), windows: int(n.windows) });
+    case 'line-no-rooms': return t('lineNoRooms');
+    case 'line-floor': return t('lineFloor', { above: fx(n.above, 1) });
     case 'band-none': return t('bandNone');
     case 'band-floor': return t('bandFloor', { low: fx(n.low, 1), high: fx(n.high, 1), adapted: adapted(n.adapted) });
     case 'band-estimated': return t('bandEstimated', { low: fx(n.low, 1), high: fx(n.high, 1), adapted: adapted(n.adapted) });
@@ -355,6 +360,52 @@ function areaShort(m2: number, unitSystem: PlanUnitSystem): string {
     : `${words.fx(m2, 1)} m²`;
 }
 
+/** "4.21 × 3.05 m" or "13.8 × 10.0 ft": a room's width and depth between its wall faces. */
+function roomSizeLabel(size: readonly [number, number], unitSystem: PlanUnitSystem): string {
+  const { fx, t } = words;
+  return unitSystem === 'imperial'
+    ? `${t('roomSize', { w: fx(toFeet(size[0]), 1), d: fx(toFeet(size[1]), 1) })} ${foot.label}`
+    : `${t('roomSize', { w: fx(size[0], 2), d: fx(size[1], 2) })} m`;
+}
+
+type SheetOpening = NonNullable<FloorPlanModel['openings']>[number];
+
+/** The plan symbol of one opening in a wall: x, y, w and h are its box on the sheet, `across` a wall that runs left to right. */
+function openingSymbol(o: Pick<SheetOpening, 'kind' | 'open'>, x: number, y: number, w: number, h: number, across: boolean): string {
+  const line = (k: number): string => (across
+    ? `M${x.toFixed(2)} ${(y + h * k).toFixed(2)} h${w.toFixed(2)} `
+    : `M${(x + w * k).toFixed(2)} ${y.toFixed(2)} v${h.toFixed(2)} `);
+  const ends = across
+    ? `M${x.toFixed(2)} ${y.toFixed(2)} v${h.toFixed(2)} M${(x + w).toFixed(2)} ${y.toFixed(2)} v${h.toFixed(2)} `
+    : `M${x.toFixed(2)} ${y.toFixed(2)} h${w.toFixed(2)} M${x.toFixed(2)} ${(y + h).toFixed(2)} h${w.toFixed(2)} `;
+  const lines = o.kind === 'window' ? line(0) + line(0.5) + line(1) : o.open ? '' : line(0.5);
+  const pad = 0.6;
+  const cut = across ? [x, y - pad, w, h + 2 * pad] : [x - pad, y, w + 2 * pad, h];
+  return `<rect x="${cut[0].toFixed(2)}" y="${cut[1].toFixed(2)}" width="${cut[2].toFixed(2)}" height="${cut[3].toFixed(2)}" fill="${PAPER}"/>`
+    + `<path d="${(ends + lines).trim()}" fill="none" stroke="${INK}" stroke-width="0.7"/>`;
+}
+
+/** What the wall and opening symbols mean, in one row that starts at `x`. */
+function planLegend(x: number, y: number, room: number): string {
+  const { t } = words;
+  const items: readonly [string, FloorPlanKey][] = [
+    [`<rect x="0" y="-8" width="24" height="8" fill="${INK}"/>`, 'legendBoth'],
+    [`<rect x="0" y="-5" width="24" height="1.6" fill="${INK}"/>`, 'legendOne'],
+    [openingSymbol({ kind: 'window', open: false }, 0, -8, 24, 8, true), 'legendWindow'],
+    [openingSymbol({ kind: 'door', open: true }, 0, -8, 24, 8, true), 'legendOpen'],
+    [openingSymbol({ kind: 'door', open: false }, 0, -8, 24, 8, true), 'legendDoor'],
+  ];
+  const widths = items.map(([, key]) => 30 + estimatedWidth(t(key), 10) + 18);
+  const squeeze = Math.min(1, room / widths.reduce((a, b) => a + b, 0));
+  let at = 0;
+  const drawn = items.map(([mark, key], i) => {
+    const g = `<g transform="translate(${at.toFixed(1)} 0)">${mark}<text x="30" y="-0.5" font-size="10" fill="${INK}">${escapeXml(t(key))}</text></g>`;
+    at += widths[i];
+    return g;
+  });
+  return `<g class="plan-legend" transform="translate(${x} ${y}) scale(${squeeze.toFixed(3)})">${drawn.join('')}</g>`;
+}
+
 /**
  * Render the floor-plan sheet to an SVG string. Plan-metre coordinates fit a
  * padded drawing area with Y flipped (up = +h2 in the scan's own local frame
@@ -382,7 +433,9 @@ export function floorPlanSvg(model: FloorPlanModel, opts: FloorPlanSvgOptions = 
 }
 
 function floorPlanSvgDrawn(model: FloorPlanModel, opts: FloorPlanSvgOptions): string {
-  const W = Math.max(360, Math.floor(opts.width ?? 720));
+  // A plan drawn from fitted walls holds centimetres, so its sheet is larger.
+  const fitted = model.openings !== undefined;
+  const W = Math.max(360, Math.floor(opts.width ?? (fitted ? 1120 : 720)));
   const unitSystem: PlanUnitSystem = opts.unitSystem === 'imperial' ? 'imperial' : 'metric';
   const titleH = 54;
   const pad = 36;
@@ -393,7 +446,7 @@ function floorPlanSvgDrawn(model: FloorPlanModel, opts: FloorPlanSvgOptions): st
   // Rendered-poché rounding (see MIN_WALL_RENDER_M): computed up front so the
   // footer can carry the honest note when the rounding fires.
   const measuredWallM = model.wallThicknessM ?? Math.max(model.cellSizeM, 0.05);
-  const pocheRounded = model.wallRings.length > 0 && measuredWallM < MIN_WALL_RENDER_M;
+  const pocheRounded = !fitted && model.wallRings.length > 0 && measuredWallM < MIN_WALL_RENDER_M;
 
   // ── Wall confidence partition: OUTER rings observed below the threshold
   //    render as yellow-tinted poché ("interpolated from sparse evidence");
@@ -479,8 +532,9 @@ function floorPlanSvgDrawn(model: FloorPlanModel, opts: FloorPlanSvgOptions): st
   // ONLY for the 'rooms' outcome — the open-space / unsegmented cases print an
   // honest single line instead of a fabricated numbered schedule.
   if (model.rooms.length > 0) {
-    footerReasons.push(said('schedule', {
-      list: model.rooms.map((r, i) => t('scheduleItem', { i: i + 1, area: areaShort(r.areaM2, unitSystem) })).join(' · '),
+    footerReasons.push(said(fitted ? 'lineSchedule' : 'schedule', {
+      list: model.rooms.map((r, i) => t('scheduleItem', { i: i + 1, area: areaShort(r.areaM2, unitSystem) })
+        + (r.sizeM ? ` (${roomSizeLabel(r.sizeM, unitSystem)})` : '')).join(' · '),
     }));
   } else if (model.roomSegmentation === 'open-space') {
     footerReasons.push(said('openSpace', { area: areaShort(model.openSpaceAreaM2, unitSystem) }));
@@ -493,13 +547,19 @@ function floorPlanSvgDrawn(model: FloorPlanModel, opts: FloorPlanSvgOptions): st
   // sized for ~5.2 px/char at the footer font over the sheet's inner width.
   const wrapChars = Math.max(40, Math.floor((W - 2 * pad) / 5.2));
   const reasonLines = footerReasons.flatMap((r) => wrapText(r.text, wrapChars));
-  const footerH = 64 + reasonLines.length * 14;
+  // The rooms' own total stands for the area: the scanned floor also counts terraces and stairs outside.
+  const roomsTotal = fitted && model.rooms.length > 0 ? model.rooms.reduce((sum, room) => sum + room.areaM2, 0) : null;
+  const legendH = fitted ? 26 : 0;
+  const turnLines = fitted && model.turnedRad !== undefined
+    ? wrapText(t('orientationTurned', { deg: words.fx(Math.abs((model.turnedRad * 180) / Math.PI), 1) }), wrapChars)
+    : [t('orientation')];
+  const footerH = 64 + legendH + (turnLines.length - 1) * 14 + reasonLines.length * 14;
 
   const drawW = W - 2 * pad;
   // The dimension lines live in a gutter above / left of the plan.
   const drawTop = titleH + DIM_GUTTER;
   const targetDrawH = Math.max(180, Math.round(drawW * (planD / planW)));
-  const drawH = Math.min(560, targetDrawH);
+  const drawH = Math.min(fitted ? 900 : 560, targetDrawH);
   const scale = Math.min(drawW / planW, drawH / planD);
   const usedW = planW * scale;
   const usedH = planD * scale;
@@ -526,7 +586,7 @@ function floorPlanSvgDrawn(model: FloorPlanModel, opts: FloorPlanSvgOptions): st
   // really were re-extruded from the centerline graph; still a preview.
   parts.push(
     `<text x="${pad}" y="28" font-size="18" font-weight="bold" fill="${INK}">${title}</text>`,
-    `<text x="${pad}" y="46" font-size="11" fill="${DIM}">${escapeXml(t('subtitle', { kind: model.fromWallGraph ? t('kindGraph') : t('kindTrace') }))}</text>`,
+    `<text x="${pad}" y="46" font-size="11" fill="${DIM}">${escapeXml(t('subtitle', { kind: fitted ? t('kindLines') : model.fromWallGraph ? t('kindGraph') : t('kindTrace') }))}</text>`,
   );
 
   if (model.wallRings.length === 0) {
@@ -557,7 +617,7 @@ function floorPlanSvgDrawn(model: FloorPlanModel, opts: FloorPlanSvgOptions): st
     //    hairline outline only. ──
     const renderWallM = Math.max(measuredWallM, MIN_WALL_RENDER_M);
     const strokeWallM = pocheRounded ? renderWallM - measuredWallM : 0.02;
-    const wallStrokePx = Math.max(1, Math.min(6, strokeWallM * scale));
+    const wallStrokePx = fitted ? 0.3 : Math.max(1, Math.min(6, strokeWallM * scale));
     if (strongRings.length > 0) {
       parts.push(
         `<path class="wall-poche" d="${ringsPath(strongRings, px, py)}" fill="${INK}" stroke="${INK}" stroke-width="${wallStrokePx.toFixed(2)}" stroke-linejoin="round"/>`,
@@ -569,6 +629,12 @@ function floorPlanSvgDrawn(model: FloorPlanModel, opts: FloorPlanSvgOptions): st
       parts.push(
         `<path class="wall-weak" d="${ringsPath(weakRings, px, py)}" fill="${WEAK_INK}" stroke="${WEAK_INK}" stroke-width="${wallStrokePx.toFixed(2)}" stroke-linejoin="round"/>`,
       );
+    }
+    if (model.openings && model.openings.length > 0) {
+      parts.push(`<g class="plan-openings">${model.openings.map((o) => {
+        const [[ox0, oy0], , [ox1, oy1]] = o.ring;
+        return openingSymbol(o, px(ox0), py(oy1), (ox1 - ox0) * scale, (oy1 - oy0) * scale, o.axis === 0);
+      }).join('')}</g>`);
     }
     // ── Door-leaf symbols: one quarter-circle swing arc per CLASSIFIED
     //    doorway (jamb evidence on both sides) — leaf from one jamb, radius =
@@ -660,9 +726,15 @@ function floorPlanSvgDrawn(model: FloorPlanModel, opts: FloorPlanSvgOptions): st
           if (y > rMaxY) rMaxY = y;
         }
         if ((rMaxX - rMinX) * scale < wPx || (rMaxY - rMinY) * scale < 14) return;
+        const size = room.sizeM ? roomSizeLabel(room.sizeM, unitSystem) : '';
+        const two = size !== '' && (rMaxY - rMinY) * scale >= 30;
+        // A rectangular room's label sits in its middle.
+        const lx = room.sizeM ? (rMinX + rMaxX) / 2 : room.label[0];
+        const ly = room.sizeM ? (rMinY + rMaxY) / 2 : room.label[1];
         labels.push(
-          `<text x="${px(room.label[0]).toFixed(1)}" y="${(py(room.label[1]) + 3.5).toFixed(1)}" text-anchor="middle">${escapeXml(txt)}</text>`,
+          `<text x="${px(lx).toFixed(1)}" y="${(py(ly) + (two ? -2.5 : 3.5)).toFixed(1)}" text-anchor="middle">${escapeXml(txt)}</text>`,
         );
+        if (two) labels.push(`<text x="${px(lx).toFixed(1)}" y="${(py(ly) + 10.5).toFixed(1)}" text-anchor="middle" font-weight="normal">${escapeXml(size)}</text>`);
       });
       if (labels.length > 0) {
         parts.push(
@@ -739,8 +811,9 @@ function floorPlanSvgDrawn(model: FloorPlanModel, opts: FloorPlanSvgOptions): st
     // Floor area: from the scanned-floor presence mask (the floor-fill
     // polygon's own region) — NEVER the bbox product, which would overstate
     // an L-shaped or partially scanned interior.
-    const floorAreaTxt =
-      model.floorAreaM2 != null
+    const floorAreaTxt = roomsTotal !== null
+      ? ` · ${words.t('roomsTotal', { area: areaLabel(roomsTotal, unitSystem) })}`
+      : model.floorAreaM2 != null
         ? words.t('floorAreaInline', { area: areaLabel(model.floorAreaM2, unitSystem) })
         : '';
     const overallLine = words.t('overall', { w: lengthLabel(model.widthM, unitSystem), d: lengthLabel(model.depthM, unitSystem) });
@@ -788,10 +861,27 @@ function floorPlanSvgDrawn(model: FloorPlanModel, opts: FloorPlanSvgOptions): st
 
   // ── Local-frame note + the model's honesty caveats ──
   let fy = drawTop + drawH + 46;
-  parts.push(
-    `<text x="${pad}" y="${fy}" font-size="10" fill="${DIM}">${escapeXml(words.t('orientation'))}</text>`,
-  );
-  fy += 17;
+  if (fitted) {
+    fy += 4;
+    parts.push(planLegend(pad, fy, W - 2 * pad));
+    fy += 22;
+    // The scan's +Y direction, top right.
+    const turn = model.turnedRad ?? 0;
+    const ax = W - pad - 16;
+    const tip = (k: number): string => `${(ax + Math.sin(turn) * k).toFixed(1)} ${(30 - Math.cos(turn) * k).toFixed(1)}`;
+    const barb = (side: number): string => `${(ax + Math.sin(turn) * 8 + side * Math.cos(turn) * 4).toFixed(1)} ${(30 - Math.cos(turn) * 8 + side * Math.sin(turn) * 4).toFixed(1)}`;
+    parts.push(
+      `<g class="plan-arrow"><path d="M${tip(-16)} L${tip(16)} M${barb(-1)} L${tip(16)} L${barb(1)}" fill="none" stroke="${INK}" stroke-width="1.1"/>`
+      + `<text x="${(ax + 12).toFixed(1)}" y="44" font-size="9" fill="${INK}">+Y</text></g>`,
+    );
+  }
+  for (const line of turnLines) {
+    parts.push(
+      `<text x="${pad}" y="${fy}" font-size="10" fill="${DIM}">${escapeXml(line)}</text>`,
+    );
+    fy += 14;
+  }
+  fy += 3;
   for (const reason of footerReasons) {
     // The suitability + experimental caveats must never be skimmed past.
     // Chosen from the English sentence, so a translated line keeps its weight.
@@ -820,8 +910,9 @@ function floorPlanSvgDrawn(model: FloorPlanModel, opts: FloorPlanSvgOptions): st
       (ratio > 0 ? words.t('scaleRatio', { ratio }) : words.t('scaleSeeBar')) +
       (sheetBarText ? words.t('scaleBar', { bar: sheetBarText }) : '');
     const dateTxt = (opts.dateText ?? new Date().toISOString().slice(0, 10)).trim();
-    const areaTxt =
-      model.floorAreaM2 != null
+    const areaTxt = roomsTotal !== null
+      ? words.t('roomsTotal', { area: areaLabel(roomsTotal, unitSystem) })
+      : model.floorAreaM2 != null
         ? words.t('floorArea', { area: areaLabel(model.floorAreaM2, unitSystem) })
         : words.t('floorAreaNone');
     const overallTxt = words.t('overall', { w: lengthLabel(model.widthM, unitSystem), d: lengthLabel(model.depthM, unitSystem) });

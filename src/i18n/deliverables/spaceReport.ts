@@ -160,6 +160,8 @@ const EN = {
     'Experimental preview: wall-graph reconstruction from the scan, not a measured floor plan; requires visual validation.',
   planCaptionTrace:
     'Experimental preview: walls traced from the scan, not a measured floor plan; requires visual validation.',
+  planCaptionLines:
+    'Floor plan preview: walls fitted as straight lines. Experimental, not for construction.',
 } as const;
 
 export type SpaceReportKey = keyof typeof EN;
@@ -312,6 +314,8 @@ const ES: Catalog = {
     'Vista previa experimental: reconstrucción del grafo de muros a partir del escaneo, no un plano medido; requiere validación visual.',
   planCaptionTrace:
     'Vista previa experimental: muros trazados a partir del escaneo, no un plano medido; requiere validación visual.',
+  planCaptionLines:
+    'Vista previa del plano: muros ajustados como líneas rectas. Experimental, no apta para construcción.',
 };
 
 const PT: Catalog = {
@@ -460,6 +464,8 @@ const PT: Catalog = {
     'Prévia experimental: reconstrução do grafo de paredes a partir da varredura, não uma planta medida; requer validação visual.',
   planCaptionTrace:
     'Prévia experimental: paredes traçadas a partir da varredura, não uma planta medida; requer validação visual.',
+  planCaptionLines:
+    'Prévia da planta: paredes ajustadas como linhas retas. Experimental, não destinada à construção.',
 };
 
 const FR: Catalog = {
@@ -608,6 +614,8 @@ const FR: Catalog = {
     "Aperçu expérimental : reconstruction du graphe des murs à partir du scan, pas un plan mesuré ; à valider visuellement.",
   planCaptionTrace:
     "Aperçu expérimental : murs tracés à partir du scan, pas un plan mesuré ; à valider visuellement.",
+  planCaptionLines:
+    'Aperçu du plan : murs ajustés en lignes droites. Expérimental, ne pas utiliser pour la construction.',
 };
 
 const DE: Catalog = {
@@ -756,6 +764,8 @@ const DE: Catalog = {
     'Experimentelle Vorschau: Rekonstruktion des Wandgraphen aus dem Scan, kein gemessener Grundriss; visuelle Prüfung erforderlich.',
   planCaptionTrace:
     'Experimentelle Vorschau: Wände aus dem Scan nachgezeichnet, kein gemessener Grundriss; visuelle Prüfung erforderlich.',
+  planCaptionLines:
+    'Grundrissvorschau: Wände als gerade Linien eingepasst. Experimentell, nicht für den Bau.',
 };
 
 export const SPACE_REPORT_TEXT: Readonly<Record<ExportLanguage, Catalog>> = { en: EN, es: ES, pt: PT, fr: FR, de: DE };

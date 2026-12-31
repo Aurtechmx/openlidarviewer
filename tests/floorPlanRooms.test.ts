@@ -165,7 +165,7 @@ function twoRoomCloud(gapY: readonly [number, number]): Float32Array {
 
 describe('extractFloorPlan: rooms end-to-end', () => {
   it('two rooms + 0.9 m door: 2 rooms within ±2% of the hand-computed areas', () => {
-    const model = extractFloorPlan(twoRoomCloud([3.5, 4.4]), { upAxis: 'z' });
+    const model = extractFloorPlan(twoRoomCloud([3.5, 4.4]), { upAxis: 'z', fittedWalls: false });
     expect(model.doorways.length).toBeGreaterThanOrEqual(1); // door classified
     expect(model.fromWallGraph).toBe(true);
     expect(model.rooms).toHaveLength(2);
@@ -177,7 +177,7 @@ describe('extractFloorPlan: rooms end-to-end', () => {
   });
 
   it('open plan with a 2 m unknown gap: regions merge into ONE open space', () => {
-    const model = extractFloorPlan(twoRoomCloud([3, 5]), { upAxis: 'z' });
+    const model = extractFloorPlan(twoRoomCloud([3, 5]), { upAxis: 'z', fittedWalls: false });
     // The 2 m gap is wider than any door — never classified as one. The two
     // halves merge into one connected, unpartitioned region: FIX 1 reports
     // that honestly as a single OPEN SPACE, not "Room 1" of a schedule.
@@ -206,7 +206,7 @@ describe('extractFloorPlan: rooms end-to-end', () => {
         else if (y > 4 + 1e-9) t.push(5, y, z);
       }
     }
-    const model = extractFloorPlan(Float32Array.from(t), { upAxis: 'z' });
+    const model = extractFloorPlan(Float32Array.from(t), { upAxis: 'z', fittedWalls: false });
     // One connected, unpartitioned region → reported as a single open space
     // (FIX 1), with the open-space area at the hand-counted cell area.
     expect(model.rooms).toHaveLength(0);
@@ -216,7 +216,7 @@ describe('extractFloorPlan: rooms end-to-end', () => {
 });
 
 describe('floorPlanSvg: rooms on the sheet', () => {
-  const model = extractFloorPlan(twoRoomCloud([3.5, 4.4]), { upAxis: 'z' });
+  const model = extractFloorPlan(twoRoomCloud([3.5, 4.4]), { upAxis: 'z', fittedWalls: false });
   const svg = floorPlanSvg(model, { title: 'two rooms', unitSystem: 'metric' });
 
   it('labels every room "Room N · area" and prints the footer schedule', () => {

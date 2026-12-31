@@ -1,0 +1,482 @@
+/**
+ * planLines.ts: straight walls of a rectilinear interior, from the scan.
+ *
+ * Furniture hides walls at sitting height, so walls are read from a band just
+ * under the lowest ceiling. Every wall face is fitted as one line along one of
+ * the building's two directions, and facing lines are paired into a wall with
+ * its measured thickness. The heights below the band find the openings.
+ *
+ * All lengths are metres. Coordinates are in the building frame: `u` and `v`
+ * run along the two wall directions, turned by `thetaRad` from the scan's axes.
+ */
+
+/** A wall along `u` (axis 0) or `v` (axis 1), between two offsets on the other axis. */
+export interface PlanWall {
+  readonly axis: 0 | 1;
+  readonly from: number;
+  readonly to: number;
+  readonly low: number;
+  readonly high: number;
+  /** False when only one face was scanned: the thickness is then unknown. */
+  readonly bothFaces: boolean;
+  /** The scanned face of a one-face wall. */
+  readonly face: number;
+}
+
+export interface PlanOpening {
+  readonly axis: 0 | 1;
+  readonly from: number;
+  readonly to: number;
+  readonly low: number;
+  readonly high: number;
+  readonly kind: 'door' | 'window';
+  /** The scan sees through it: an open door or a bare opening. */
+  readonly open: boolean;
+}
+
+export interface PlanLines {
+  readonly thetaRad: number;
+  readonly walls: readonly PlanWall[];
+  readonly openings: readonly PlanOpening[];
+  /** The band the walls were read from, above the floor. */
+  readonly bandLowM: number;
+  readonly bandHighM: number;
+  /** Median distance of the wall points from their fitted lines. */
+  readonly residualM: number;
+  /** Share of the band's points that lie on a drawn wall. */
+  readonly explained: number;
+}
+
+/** Drawn thickness of a wall with one scanned face. */
+export const ONE_FACE_M = 0.04;
+
+const LINE_BIN_M = 0.02;
+/** Half the width of the strip a line collects its points from. */
+const STRIP_M = 0.03;
+const MIN_LINE_M = 0.4;
+/** A line runs on across a break up to this long. */
+const MAX_BREAK_M = 0.3;
+/** Point density on a wall face over the density on its emptier side. */
+const STANDS_OUT = 4;
+const MIN_WALL_M = 0.05;
+const MAX_WALL_M = 0.45;
+/** Ends this near a crossing wall are taken to it. */
+const JOIN_M = 0.35;
+/** An end this far past a crossing wall is cut back to it. */
+const OVERSHOOT_M = 0.2;
+/** Walls that touch are kept when they add up to this much. */
+const MIN_GROUP_M = 3;
+
+interface Line { offset: number; from: number; to: number; cells: number; residual: number }
+
+/** The band under the lowest ceiling, from heights above the floor. */
+export function highBand(h: ArrayLike<number>): { low: number; high: number } {
+  const bin = 0.05;
+  const hist = new Float64Array(80);
+  for (let i = 0; i < h.length; i++) {
+    const b = Math.floor(h[i] / bin);
+    if (b >= 20 && b < 80) hist[b]++;
+  }
+  const walls = [...hist.slice(24, 40)].sort((a, b) => a - b)[8];
+  let ceiling = 2.45;
+  for (let b = 40; b < 79; b++) {
+    if (hist[b] >= 2.5 * Math.max(walls, 1) && hist[b] >= hist[b + 1]) { ceiling = b * bin; break; }
+  }
+  const high = Math.min(ceiling - 0.1, 2.6);
+  return { low: high - 0.4, high };
+}
+
+/**
+ * The broad surface within 0.5 m of height 0, or null when there is none. The
+ * ground floor of a tall building can hold too small a share of all points to
+ * stand out in the whole scan, and still be a clear surface at its own height.
+ */
+export function surfaceNearZero(h: ArrayLike<number>): number | null {
+  const bin = 0.05;
+  const base = -0.5;
+  const hist = new Float64Array(44);
+  for (let i = 0; i < h.length; i++) {
+    const b = Math.floor((h[i] - base) / bin);
+    if (b >= 0 && b < 44) hist[b]++;
+  }
+  const middle = [...hist].sort((a, b) => a - b)[22];
+  let top = 0;
+  for (let b = 1; b < 20; b++) if (hist[b] > hist[top]) top = b;
+  return middle > 0 && hist[top] >= 2 * middle ? base + (top + 0.5) * bin : null;
+}
+
+/** A floor above outside ground, or above a lower half level, is looked for this far up. */
+const UPPER_FLOOR_M = [1, 2.2] as const;
+
+/** Heights a floor may lie at: the lowest surface, then other broad surfaces a short way above it. */
+export function floorCandidates(h: ArrayLike<number>): number[] {
+  const bin = 0.05;
+  const hist = new Float64Array(80);
+  for (let i = 0; i < h.length; i++) {
+    const b = Math.floor(h[i] / bin);
+    if (b >= 0 && b < 80) hist[b]++;
+  }
+  const middle = [...hist].sort((a, b) => a - b)[40];
+  const out = [0];
+  for (let b = Math.round(UPPER_FLOOR_M[0] / bin); b < UPPER_FLOOR_M[1] / bin; b++) {
+    if (hist[b] >= 2 * Math.max(middle, 1) && hist[b] >= hist[b - 1] && hist[b] > hist[b + 1]) out.push((b + 0.5) * bin);
+  }
+  return out;
+}
+
+/**
+ * The angle in [0, 90°) that lines the points up best with two perpendicular
+ * axes, or null when no angle stands out.
+ */
+export function wallDirection(x: ArrayLike<number>, y: ArrayLike<number>): number | null {
+  const n = x.length;
+  const step = Math.max(1, Math.floor(n / 20000));
+  const score = (deg: number, bin: number): number => {
+    const c = Math.cos((deg * Math.PI) / 180);
+    const s = Math.sin((deg * Math.PI) / 180);
+    let sum = 0;
+    for (const [a, b] of [[c, s], [-s, c]]) {
+      const hist = new Map<number, number>();
+      for (let i = 0; i < n; i += step) {
+        const k = Math.floor((a * x[i] + b * y[i]) / bin);
+        hist.set(k, (hist.get(k) ?? 0) + 1);
+      }
+      for (const v of hist.values()) sum += v * v;
+    }
+    return sum;
+  };
+  const coarse = Array.from({ length: 90 }, (_, d) => score(d, 0.04));
+  let best = coarse.indexOf(Math.max(...coarse));
+  let top = coarse[best];
+  const middle = [...coarse].sort((a, b) => a - b)[45];
+  // Finer steps need finer bins: a 4 cm bin cannot tell a quarter of a degree on a short wall.
+  for (const [width, bin] of [[0.5, 0.04], [0.1, 0.02], [0.02, 0.01]] as const) {
+    const centre = best;
+    let peak = -1;
+    for (let k = -8; k <= 8; k++) {
+      const s = score(centre + k * width, bin);
+      if (s > peak) { peak = s; best = centre + k * width; }
+    }
+    if (bin === 0.04) top = Math.max(top, peak);
+  }
+  return top >= 2 * middle ? (((best % 90) + 90) % 90) * (Math.PI / 180) : null;
+}
+
+/** Straight lines at constant `across`, strongest first. */
+function findLines(along: Float64Array, across: Float64Array, cell: number): Line[] {
+  let a0 = Infinity; let a1 = -Infinity; let c0 = Infinity; let c1 = -Infinity;
+  for (let i = 0; i < along.length; i++) {
+    a0 = Math.min(a0, along[i]); a1 = Math.max(a1, along[i]);
+    c0 = Math.min(c0, across[i]); c1 = Math.max(c1, across[i]);
+  }
+  const cols = Math.ceil((a1 - a0) / cell) + 1;
+  const rows = Math.ceil((c1 - c0) / LINE_BIN_M) + 1;
+  const count = new Uint16Array(cols * rows);
+  const at = (i: number): number => Math.floor((across[i] - c0) / LINE_BIN_M) * cols + Math.floor((along[i] - a0) / cell);
+  for (let i = 0; i < along.length; i++) if (count[at(i)] < 65535) count[at(i)]++;
+
+  const gap = Math.round(MAX_BREAK_M / cell);
+  /** The strongest run in the strip of three rows around `r`. */
+  const bestRun = (r: number): { r: number; c0: number; c1: number; cells: number; mass: number } | null => {
+    let best: { r: number; c0: number; c1: number; cells: number; mass: number } | null = null;
+    let start = -1; let last = -1; let cells = 0; let mass = 0;
+    const close = (): void => {
+      const length = last - start + 1;
+      if (start >= 0 && length * cell >= MIN_LINE_M && cells >= 0.55 * length && (!best || mass > best.mass)) {
+        best = { r, c0: start, c1: last, cells, mass };
+      }
+      start = -1; cells = 0; mass = 0;
+    };
+    for (let c = 0; c < cols; c++) {
+      let k = count[r * cols + c];
+      if (r > 0) k += count[(r - 1) * cols + c];
+      if (r < rows - 1) k += count[(r + 1) * cols + c];
+      if (k > 0) {
+        if (start >= 0 && c - last > gap) close();
+        if (start < 0) start = c;
+        last = c; cells++; mass += Math.min(k, 12);
+      }
+    }
+    close();
+    return best;
+  };
+
+  const runs = Array.from({ length: rows }, (_, r) => bestRun(r));
+  const lines: Line[] = [];
+  const order = Array.from(along.keys()).sort((p, q) => across[p] - across[q]);
+  const sorted = order.map((i) => across[i]);
+  const lowerBound = (v: number): number => {
+    let lo = 0; let hi = sorted.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (sorted[m] < v) lo = m + 1; else hi = m; }
+    return lo;
+  };
+  for (let guard = 0; guard < 400; guard++) {
+    let top = -1;
+    for (let r = 0; r < rows; r++) if (runs[r] && (top < 0 || runs[r]!.mass > runs[top]!.mass)) top = r;
+    if (top < 0) break;
+    const run = runs[top]!;
+    const from = a0 + run.c0 * cell;
+    const to = a0 + (run.c1 + 1) * cell;
+    const centre = c0 + (run.r + 0.5) * LINE_BIN_M;
+    const near: number[] = [];
+    for (let k = lowerBound(centre - STRIP_M); k < sorted.length && sorted[k] <= centre + STRIP_M; k++) {
+      const u = along[order[k]];
+      if (u >= from && u <= to) near.push(sorted[k]);
+    }
+    const offset = near[near.length >> 1] ?? centre;
+    const off = near.map((v) => Math.abs(v - offset)).sort((p, q) => p - q);
+    // A wall face stands out from both sides or from the open side. Clutter is as dense beside the line as on it.
+    const within = (lo: number, hi: number): number => {
+      let k = 0;
+      for (let i = lowerBound(lo); i < sorted.length && sorted[i] <= hi; i++) if (along[order[i]] >= from && along[order[i]] <= to) k++;
+      return k / (hi - lo);
+    };
+    const on = within(offset - 0.025, offset + 0.025);
+    const beside = Math.min(within(offset - 0.1, offset - 0.04), within(offset + 0.04, offset + 0.1));
+    if (on >= STANDS_OUT * beside) lines.push({ offset, from, to, cells: run.cells, residual: off[off.length >> 1] ?? 0 });
+    // Take the line's points out, with the ones just beside it.
+    const r0 = Math.max(0, Math.floor((offset - 0.05 - c0) / LINE_BIN_M));
+    const r1 = Math.min(rows - 1, Math.floor((offset + 0.05 - c0) / LINE_BIN_M));
+    for (let r = r0; r <= r1; r++) count.fill(0, r * cols + run.c0, r * cols + run.c1 + 1);
+    for (let r = Math.max(0, r0 - 1); r <= Math.min(rows - 1, r1 + 1); r++) runs[r] = bestRun(r);
+  }
+  return lines;
+}
+
+const overlap = (a: { from: number; to: number }, b: { from: number; to: number }): number =>
+  Math.min(a.to, b.to) - Math.max(a.from, b.from);
+
+/** Facing lines become a wall with both faces. The rest keep one face. */
+function pairLines(lines: readonly Line[], axis: 0 | 1): PlanWall[] {
+  const pairs: { a: Line; b: Line; t: number }[] = [];
+  for (const a of lines) for (const b of lines) {
+    const t = b.offset - a.offset;
+    if (t >= MIN_WALL_M && t <= MAX_WALL_M && overlap(a, b) >= 0.5 * Math.min(a.to - a.from, b.to - b.from)) pairs.push({ a, b, t });
+  }
+  pairs.sort((p, q) => p.t - q.t);
+  const free = new Map(lines.map((l) => [l, [{ from: l.from, to: l.to }]]));
+  const walls: PlanWall[] = [];
+  const cut = (l: Line, from: number, to: number): void => {
+    free.set(l, free.get(l)!.flatMap((s) => [{ from: s.from, to: Math.min(s.to, from) }, { from: Math.max(s.from, to), to: s.to }]
+      .filter((p) => p.to - p.from > 0.02)));
+  };
+  for (const { a, b } of pairs) {
+    for (const s of [...free.get(a)!]) for (const q of [...free.get(b)!]) {
+      if (overlap(s, q) < 0.2) continue;
+      // One face runs longer than the other round a corner.
+      const near = (p: number, o: number): boolean => Math.abs(p - o) <= MAX_WALL_M + 0.15;
+      const from = near(s.from, q.from) ? Math.min(s.from, q.from) : Math.max(s.from, q.from);
+      const to = near(s.to, q.to) ? Math.max(s.to, q.to) : Math.min(s.to, q.to);
+      walls.push({ axis, from, to, low: a.offset, high: b.offset, bothFaces: true, face: a.offset });
+      cut(a, from, to);
+      cut(b, from, to);
+    }
+  }
+  for (const [l, parts] of free) for (const s of parts) {
+    if (s.to - s.from < MIN_LINE_M) continue;
+    walls.push({ axis, from: s.from, to: s.to, low: l.offset - ONE_FACE_M / 2, high: l.offset + ONE_FACE_M / 2, bothFaces: false, face: l.offset });
+  }
+  return walls;
+}
+
+/** Whether two walls meet, cross, or run on from each other. */
+function touch(a: PlanWall, b: PlanWall): boolean {
+  if (a.axis === b.axis) return overlap(a, b) > -JOIN_M && Math.max(a.low - b.high, b.low - a.high) <= 0.05;
+  return a.from - JOIN_M <= b.high && a.to + JOIN_M >= b.low && b.from - JOIN_M <= a.high && b.to + JOIN_M >= a.low;
+}
+
+/** Drop groups of touching pieces that add up to little: a lamp, a sign, a curtain rail. */
+function dropLoose(walls: readonly PlanWall[]): PlanWall[] {
+  const left = new Set(walls);
+  const kept: PlanWall[] = [];
+  for (const first of walls) {
+    if (!left.delete(first)) continue;
+    const group = [first];
+    for (let i = 0; i < group.length; i++) for (const w of left) if (touch(group[i], w)) { left.delete(w); group.push(w); }
+    if (group.reduce((sum, w) => sum + w.to - w.from, 0) >= MIN_GROUP_M) kept.push(...group);
+  }
+  return kept;
+}
+
+/** Bring wall ends to the walls they meet, so corners close and do not overshoot. */
+function joinEnds(walls: readonly PlanWall[]): PlanWall[] {
+  return walls.map((w) => {
+    let { from, to } = w;
+    let nearFrom = JOIN_M; let nearTo = JOIN_M;
+    for (const c of walls) {
+      if (c.axis === w.axis || c.from - JOIN_M > w.high || c.to + JOIN_M < w.low) continue;
+      const atFrom = Math.max(c.low - w.from, w.from - c.high, 0);
+      const atTo = Math.max(c.low - w.to, w.to - c.high, 0);
+      if (atFrom < nearFrom && w.from >= c.low - OVERSHOOT_M) { nearFrom = atFrom; from = c.low; }
+      if (atTo < nearTo && w.to <= c.high + OVERSHOOT_M) { nearTo = atTo; to = c.high; }
+    }
+    return to > from ? { ...w, from, to } : w;
+  });
+}
+
+/** Height bands above the floor: under a sill, two at eye height, and over a door head. */
+const BANDS = [[0.25, 0.8], [0.9, 1.3], [1.35, 1.8], [2.12, 2.6]] as const;
+const [SILL, MID, UPPER, HEAD] = [0, 1, 2, 3];
+const STEP_M = 0.05;
+const FINE_M = 0.02;
+const MIN_OPENING_M = 0.55;
+const MAX_OPENING_M = 3.5;
+/** The widest gap in a wall that is taken for a doorway with no wall over it. */
+const MAX_DOORWAY_M = 1.5;
+
+/** Which cells hold returns, by height band, looked up along and across a wall axis. */
+class Seen {
+  private readonly sets = BANDS.map(() => [new Set<number>(), new Set<number>()]);
+  private readonly floor = [new Set<number>(), new Set<number>()];
+  private static key(along: number, across: number): number {
+    return Math.floor(along / STEP_M) * 1000003 + Math.floor(across / FINE_M);
+  }
+  add(u: number, v: number, h: number): void {
+    if (Math.abs(h) < 0.12) { this.floor[0].add(Seen.key(u, v)); this.floor[1].add(Seen.key(v, u)); return; }
+    const z = BANDS.findIndex(([lo, hi]) => h >= lo && h <= hi);
+    if (z >= 0) { this.sets[z][0].add(Seen.key(u, v)); this.sets[z][1].add(Seen.key(v, u)); }
+  }
+  private static any(set: Set<number>, along: number, from: number, to: number): boolean {
+    for (let c = from; c <= to + 1e-9; c += FINE_M) if (set.has(Seen.key(along, c))) return true;
+    return false;
+  }
+  hit(axis: 0 | 1, band: number, along: number, from: number, to: number): boolean {
+    return Seen.any(this.sets[band][axis], along, from, to);
+  }
+  floorAt(axis: 0 | 1, along: number, from: number, to: number): boolean {
+    return Seen.any(this.floor[axis], along, from, to);
+  }
+}
+
+const FACE_M = 0.035;
+
+/** The side of a face the room is on: +1 above it, -1 below it. */
+function roomSide(seen: Seen, axis: 0 | 1, face: number, from: number, to: number): 1 | -1 {
+  let above = 0; let below = 0;
+  for (let a = from + STEP_M / 2; a < to; a += STEP_M) {
+    if (seen.floorAt(axis, a, face + 0.06, face + 0.5)) above++;
+    if (seen.floorAt(axis, a, face - 0.5, face - 0.06)) below++;
+  }
+  return above >= below ? 1 : -1;
+}
+
+/** Doors and windows in one face: wall over the head, none at eye height, nothing standing in front. */
+function faceOpenings(seen: Seen, w: PlanWall, face: number, side: 1 | -1): PlanOpening[] {
+  const steps: { a: number; gap: boolean; sill: boolean; head: boolean; front: boolean; through: boolean }[] = [];
+  for (let a = w.from + STEP_M / 2; a < w.to; a += STEP_M) {
+    const on = (z: number): boolean => seen.hit(w.axis, z, a, face - FACE_M, face + FACE_M);
+    const near = side > 0 ? [face + 0.08, face + 0.5] : [face - 0.5, face - 0.08];
+    const inside = w.bothFaces ? [w.low - FACE_M, w.high + FACE_M] : [face - 0.25, face + 0.25];
+    steps.push({
+      a, gap: !on(UPPER), sill: on(SILL), head: on(HEAD),
+      front: seen.hit(w.axis, UPPER, a, near[0], near[1]) || seen.hit(w.axis, MID, a, near[0], near[1]),
+      through: !seen.hit(w.axis, MID, a, inside[0], inside[1]) && !seen.hit(w.axis, UPPER, a, inside[0], inside[1]),
+    });
+  }
+  const out: PlanOpening[] = [];
+  for (let i = 0; i < steps.length; i++) {
+    if (!steps[i].gap) continue;
+    let j = i;
+    for (let k = i + 1; k < steps.length && k - j <= 2; k++) if (steps[k].gap) j = k;
+    const run = steps.slice(i, j + 1);
+    const share = (f: (t: (typeof run)[number]) => boolean): number => run.filter(f).length / run.length;
+    const from = run[0].a - STEP_M / 2; const to = run[run.length - 1].a + STEP_M / 2;
+    const wide = to - from >= MIN_OPENING_M && to - from <= MAX_OPENING_M;
+    if (wide && share((t) => t.head) >= 0.6 && share((t) => t.front) <= 0.3) {
+      const sill = share((t) => t.sill);
+      const kind = sill >= 0.6 ? 'window' : sill <= 0.35 ? 'door' : null;
+      if (kind) out.push({ axis: w.axis, from, to, low: w.low, high: w.high, kind, open: share((t) => t.through) >= 0.7 });
+    }
+    i = j;
+  }
+  return out;
+}
+
+/** Two runs of one wall with a door's width between them are one wall with a doorway that reaches the ceiling. */
+function bridgeDoorways(walls: readonly PlanWall[], seen: Seen, openings: PlanOpening[]): PlanWall[] {
+  const out = [...walls];
+  for (let i = 0; i < out.length; i++) for (let j = 0; j < out.length; j++) {
+    const a = out[i]; const b = out[j];
+    if (i === j || a.axis !== b.axis || a.bothFaces !== b.bothFaces) continue;
+    if (Math.abs(a.low - b.low) > 0.05 || Math.abs(a.high - b.high) > 0.05) continue;
+    const gap = b.from - a.to;
+    if (gap < MIN_OPENING_M || gap > MAX_DOORWAY_M) continue;
+    if (out.some((w) => w.axis !== a.axis && w.low < b.from && w.high > a.to && w.from - 0.1 < a.high && w.to + 0.1 > a.low)) continue;
+    let blocked = 0;
+    for (let k = a.to + STEP_M; k < b.from - STEP_M; k += STEP_M) {
+      if (seen.hit(a.axis, MID, k, a.low - FACE_M, a.high + FACE_M) || seen.hit(a.axis, UPPER, k, a.low - FACE_M, a.high + FACE_M)) blocked++;
+    }
+    if (blocked > 2) continue;
+    openings.push({ axis: a.axis, from: a.to, to: b.from, low: a.low, high: a.high, kind: 'door', open: true });
+    out[i] = { ...a, to: b.to };
+    out.splice(j, 1);
+    return bridgeDoorways(out, seen, openings);
+  }
+  return out;
+}
+
+/** One opening per place, the widest reading of its two faces. */
+function mergeOpenings(all: readonly PlanOpening[]): PlanOpening[] {
+  const kept: PlanOpening[] = [];
+  for (const o of [...all].sort((a, b) => (b.to - b.from) - (a.to - a.from))) {
+    if (!kept.some((k) => k.axis === o.axis && overlap(k, o) > 0 && k.low - 0.3 < o.high && k.high + 0.3 > o.low)) kept.push(o);
+  }
+  return kept;
+}
+
+/**
+ * The walls and openings, or null when the points show no two perpendicular
+ * wall directions. `h` is the height above the floor.
+ */
+export function planLines(x: ArrayLike<number>, y: ArrayLike<number>, h: ArrayLike<number>): PlanLines | null {
+  const band = highBand(h);
+  const pick: number[] = [];
+  for (let i = 0; i < h.length; i++) if (h[i] >= band.low && h[i] <= band.high) pick.push(i);
+  if (pick.length < 200) return null;
+  const found = wallDirection(pick.map((i) => x[i]), pick.map((i) => y[i]));
+  if (found === null) return null;
+  // The smaller turn of the two that square the plan to the page.
+  const theta = found > Math.PI / 4 ? found - Math.PI / 2 : found;
+  const c = Math.cos(theta); const s = Math.sin(theta);
+  const u = Float64Array.from(pick, (i) => c * x[i] + s * y[i]);
+  const v = Float64Array.from(pick, (i) => -s * x[i] + c * y[i]);
+  const seen = new Seen();
+  for (let i = 0; i < h.length; i++) seen.add(c * x[i] + s * y[i], -s * x[i] + c * y[i], h[i]);
+
+  // A wall carries returns lower down too. A beam, a lamp or a duct does not.
+  const standing = (axis: 0 | 1) => (l: Line): boolean => {
+    let on = 0; let n = 0;
+    for (let a = l.from + STEP_M / 2; a < l.to; a += STEP_M) {
+      n++;
+      if (seen.hit(axis, MID, a, l.offset - FACE_M, l.offset + FACE_M) || seen.hit(axis, UPPER, a, l.offset - FACE_M, l.offset + FACE_M)) on++;
+    }
+    return on >= 0.25 * n;
+  };
+  const alongU = findLines(u, v, STEP_M).filter(standing(0));
+  const alongV = findLines(v, u, STEP_M).filter(standing(1));
+  if (alongU.length === 0 || alongV.length === 0) return null;
+  // The strip of a one-face wall lies behind the scanned face, so rooms keep their measured size.
+  const placed = dropLoose([...pairLines(alongU, 0), ...pairLines(alongV, 1)]).map((w): PlanWall => {
+    if (w.bothFaces) return w;
+    return roomSide(seen, w.axis, w.face, w.from, w.to) > 0
+      ? { ...w, low: w.face - ONE_FACE_M, high: w.face }
+      : { ...w, low: w.face, high: w.face + ONE_FACE_M };
+  });
+  const openings: PlanOpening[] = [];
+  const walls = bridgeDoorways(joinEnds(placed), seen, openings);
+  openings.push(...walls.flatMap((w) => (w.bothFaces
+    ? [...faceOpenings(seen, w, w.low, -1), ...faceOpenings(seen, w, w.high, 1)]
+    : faceOpenings(seen, w, w.face, w.high === w.face ? 1 : -1))));
+  let on = 0;
+  for (let i = 0; i < u.length; i++) {
+    if (walls.some((w) => {
+      const [a, b] = w.axis === 0 ? [u[i], v[i]] : [v[i], u[i]];
+      return a >= w.from - 0.05 && a <= w.to + 0.05 && b >= w.low - 0.05 && b <= w.high + 0.05;
+    })) on++;
+  }
+  const residuals = [...alongU, ...alongV].map((l) => l.residual).sort((a, b) => a - b);
+  return {
+    thetaRad: theta, walls, openings: mergeOpenings(openings), bandLowM: band.low, bandHighM: band.high,
+    residualM: residuals[residuals.length >> 1], explained: on / u.length,
+  };
+}

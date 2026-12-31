@@ -333,7 +333,24 @@ function drawFloorPlan(
     page.drawSvgPath(ringsPath(plan.contentRings), { x: 0, y: PH, color: CONTENTS, borderColor: FRAME, borderWidth: 0.3 });
   }
   if (plan.wallRings.length > 0) {
-    page.drawSvgPath(ringsPath(plan.wallRings), { x: 0, y: PH, color: INK, borderColor: INK, borderWidth: 0.4 });
+    page.drawSvgPath(ringsPath(plan.wallRings), { x: 0, y: PH, color: INK, borderColor: INK, borderWidth: plan.openings ? 0.15 : 0.4 });
+  }
+  // Doors and windows of a plan drawn from fitted walls, as on the SVG sheet.
+  for (const o of plan.openings ?? []) {
+    const [[x0, y0], , [x1, y1]] = o.ring;
+    const across = o.axis === 0;
+    const [ax, ay, bx, by] = [pageX(x0), pageY(y0), pageX(x1), pageY(y1)];
+    const rim = 0.3;
+    page.drawRectangle(across
+      ? { x: ax, y: ay - rim, width: bx - ax, height: by - ay + 2 * rim, color: WHITE }
+      : { x: ax - rim, y: ay, width: bx - ax + 2 * rim, height: by - ay, color: WHITE });
+    for (const k of o.kind === 'window' ? [0, 0.5, 1] : o.open ? [] : [0.5]) {
+      page.drawLine({
+        start: across ? { x: ax, y: ay + (by - ay) * k } : { x: ax + (bx - ax) * k, y: ay },
+        end: across ? { x: bx, y: ay + (by - ay) * k } : { x: ax + (bx - ax) * k, y: by },
+        thickness: 0.35, color: INK,
+      });
+    }
   }
   // Unknown wall gaps (no square jamb evidence — unscanned or unclassifiable)
   // as light dashed lines, matching the standalone SVG sheet; classified
@@ -397,7 +414,7 @@ function drawFloorPlan(
   page.drawText(dimsText, { x: box.x + 6, y: box.y + 6, size: dimsSize, font, color: INK });
   // Claim-accurate caption: "wall-graph reconstruction" only when the model
   // really came from the graph pass; either way still an experimental preview.
-  const caption = plan.fromWallGraph ? words.t('planCaptionGraph') : words.t('planCaptionTrace');
+  const caption = plan.openings ? words.t('planCaptionLines') : plan.fromWallGraph ? words.t('planCaptionGraph') : words.t('planCaptionTrace');
   // A caption longer than the box (German runs close) steps down in size
   // rather than leave the plan's frame; English fits at 7 pt as before.
   const captionText = safe(caption);
