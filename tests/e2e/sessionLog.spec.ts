@@ -42,8 +42,8 @@ test.describe('profile workbench button', () => {
     await expect(cta).toHaveText('Open in Profile Workbench');
     await expect(cta).toHaveClass(/olv-primary-action/);
     await expect(cta).toHaveAccessibleName(/^Open in Profile Workbench: /);
-    const box = await cta.boundingBox();
-    expect(box!.height).toBeGreaterThanOrEqual(24);
+    // The list is drawn again when the profile's figures arrive, and the button has no box in between.
+    await expect.poll(async () => (await cta.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(24);
     // One primary action in the panel for this state.
     await expect(page.locator('.olv-measure-panel .olv-primary-action:visible')).toHaveCount(1);
     await shot(page, 'workbench-button', page.locator('.olv-measure-panel'));

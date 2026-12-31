@@ -5,7 +5,7 @@ import { dropDenseGridPly, dropTinyLas, dropTinyPly, gotoSettled, openToolPage, 
 
 // Each case journals work, reloads and reopens, some twice; that needs more
 // than the default 30 s on a loaded machine.
-test.describe.configure({ timeout: 60_000 });
+test.describe.configure({ timeout: 90_000 });
 
 /**
  * Session recovery: work journaled to IndexedDB survives a reload and is
@@ -109,26 +109,23 @@ async function journalWork(page: Page): Promise<Pose> {
   // Any interaction re-arms the debounce; the last one is the wheel above.
   await page.mouse.wheel(0, 1);
   await expect.poll(() => journal(page), { timeout: 15_000 }).toEqual([['tiny.ply', 1]]);
-  let last = await cameraPose(page);
+  let last = null as Pose | null;
+  // A write can come while the camera still glides, or before the SHA-256 of the
+  // file is known, and nothing asks for another then. Below 4 frames per second
+  // two close readings are equal during a glide, so the readings are 1.5 s apart
+  // or more, which is also longer than the quiet period before a write.
   await expect
     .poll(async () => {
-      const p = await cameraPose(page);
-      const moved = Math.max(...p.position.map((v, i) => Math.abs(v - last.position[i])));
-      last = p;
-      return moved;
-    }, { timeout: 10_000, intervals: [250] })
-    .toBeLessThan(1e-6);
-  // A write can come before the camera stops, and nothing asks for another then.
-  await interact(page);
-  // An earlier write can hold the work with the camera before the zoom, or
-  // without the SHA-256 of the file, and a restore asks before it uses that one.
-  await expect
-    .poll(async () => {
+      const now = await cameraPose(page);
       const copy = await savedCopy(page);
-      return { checksum: copy?.sha256 != null, camera: copy?.position?.every((v, i) => Math.abs(v - last.position[i]) < 1e-6) === true };
-    }, { timeout: 15_000 })
-    .toEqual({ checksum: true, camera: true });
-  return last;
+      const at = (p?: number[] | null): boolean => p?.every((v, i) => Math.abs(v - now.position[i]) < 1e-6) === true;
+      const saved = { checksum: copy?.sha256 != null, stopped: at(last?.position), camera: at(copy?.position) };
+      last = now;
+      if (!saved.checksum || !saved.stopped || !saved.camera) await interact(page);
+      return saved;
+    }, { timeout: 30_000, intervals: [1_500, 2_500] })
+    .toEqual({ checksum: true, stopped: true, camera: true });
+  return last!;
 }
 
 test('the offer closes when a session file brings back the same work', async ({ page }) => {
