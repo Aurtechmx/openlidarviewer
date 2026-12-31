@@ -1906,7 +1906,7 @@ let objectContent:
 function newObjectPanel(
   Ctor: Awaited<ReturnType<typeof loadObjectPanel>>['ObjectPanel'],
 ): ObjectPanel {
-  return new Ctor({ levels: (space) => levelClip.choiceFor(space), onPickLevel: (i) => levelClip.pick(i, routeCoordinator.spaceExport()?.verticalUnitToMetres),
+  return new Ctor({ levels: (space) => levelClip.choiceFor(space), onPickLevel: (i) => { const c = routeCoordinator.spaceExport(); levelClip.pick(i, c?.verticalUnitToMetres, c?.storedUpAxis); },
     onRunTerrainAnyway: () => {
     // "Run terrain contours anyway" is the explicit, equivalent twin of the
     // "Treat as: Terrain" override — route both through the same path so the

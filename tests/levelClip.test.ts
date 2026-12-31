@@ -108,16 +108,20 @@ describe('showing one level', () => {
     expect(state()).toEqual(start);
   });
 
-  it('sets the clip in file units on a Y-up scan in feet', () => {
+  it('cuts a scan stored Y-up along its stored Y, in file units', () => {
     const ft = 0.3048;
-    const yUp = Float32Array.from(house.map((_, i) => house[i - (i % 3) + [0, 2, 1][i % 3]] / ft));
-    const whole = spaceMetrics(yUp, { ...settings, upAxis: 'y', unitToMetres: ft });
-    const { ctl, state } = setup({ bounds: { min: [-9, -9, -9], max: [99, 99, 99] } });
+    // The levels are measured on Z-up points; the box and the scan keep the stored axes.
+    const whole = spaceMetrics(Float32Array.from(house.map((v) => v / ft)), { ...settings, unitToMetres: ft });
+    expect(whole.up).toBe('z');
+    const stored = house.map((_, i) => (i % 3 === 0 ? house[i] : i % 3 === 1 ? house[i + 1] : -house[i - 1]) / ft);
+    const { ctl, state } = setup({ bounds: { min: [-9, -9, -99], max: [99, 99, 9] } });
     ctl.choiceFor(whole);
-    ctl.pick(0, ft);
+    ctl.pick(0, ft, 'y');
     expect(state().box.max[1] * ft).toBeCloseTo(whole.levels![0].highM!, 6);
-    expect(state().box.max[0]).toBe(99);
-    expect(state().box.max[2]).toBe(99);
+    expect([state().box.max[0], state().box.min[2], state().box.max[2]]).toEqual([99, -99, 9]);
+    const heights = [...inside(stored, state().box)].filter((_, i) => i % 3 === 1).map((v) => v * ft);
+    expect(Math.min(...heights)).toBeCloseTo(0, 5);
+    expect(Math.max(...heights)).toBeCloseTo(3, 5);
   });
 
   it('drops the list when the clip is moved, turned off, or another scan is active', () => {
