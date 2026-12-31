@@ -97,6 +97,8 @@ export function planNoteText(n: FloorPlanNote, w: PlanWords = words): string {
     case 'line-walls': return t('lineWalls', { low: fx(n.low, 1), high: fx(n.high, 1), residual: int(n.residualMm) });
     case 'line-one-face': return t('lineOneFace', { count: int(n.count), of: int(n.of) });
     case 'line-openings': return t('lineOpenings', { doors: int(n.doors), windows: int(n.windows) });
+    case 'line-angled': return t('lineAngled', { count: int(n.count) });
+    case 'line-rest': return t('lineRest', { pct: int(n.pct) });
     case 'line-no-rooms': return t('lineNoRooms');
     case 'line-floor': return t('lineFloor', { above: fx(n.above, 1) });
     case 'band-none': return t('bandNone');
@@ -552,7 +554,7 @@ function floorPlanSvgDrawn(model: FloorPlanModel, opts: FloorPlanSvgOptions): st
   const roomsTotal = fitted && model.rooms.length > 0 ? model.rooms.reduce((sum, room) => sum + room.areaM2, 0) : null;
   const legendH = fitted ? 26 : 0;
   const turnLines = fitted && model.turnedRad !== undefined
-    ? wrapText(t('orientationTurned', { deg: words.fx(Math.abs((model.turnedRad * 180) / Math.PI), 1) }), wrapChars)
+    ? wrapText(t('orientationTurned', { axis: model.pageUp ?? '+Y', deg: words.fx(Math.abs((model.turnedRad * 180) / Math.PI), 1) }), wrapChars)
     : [t('orientation')];
   const footerH = 64 + legendH + (turnLines.length - 1) * 14 + reasonLines.length * 14;
 
@@ -866,14 +868,14 @@ function floorPlanSvgDrawn(model: FloorPlanModel, opts: FloorPlanSvgOptions): st
     fy += 4;
     parts.push(planLegend(pad, fy, W - 2 * pad));
     fy += 22;
-    // The scan's +Y direction, top right.
+    // The scan axis that points up the unturned page, top right.
     const turn = model.turnedRad ?? 0;
     const ax = W - pad - 16;
     const tip = (k: number): string => `${(ax + Math.sin(turn) * k).toFixed(1)} ${(30 - Math.cos(turn) * k).toFixed(1)}`;
     const barb = (side: number): string => `${(ax + Math.sin(turn) * 8 + side * Math.cos(turn) * 4).toFixed(1)} ${(30 - Math.cos(turn) * 8 + side * Math.sin(turn) * 4).toFixed(1)}`;
     parts.push(
       `<g class="plan-arrow"><path d="M${tip(-16)} L${tip(16)} M${barb(-1)} L${tip(16)} L${barb(1)}" fill="none" stroke="${INK}" stroke-width="1.1"/>`
-      + `<text x="${(ax + 12).toFixed(1)}" y="44" font-size="9" fill="${INK}">+Y</text></g>`,
+      + `<text x="${(ax + 12).toFixed(1)}" y="44" font-size="9" fill="${INK}">${model.pageUp ?? '+Y'}</text></g>`,
     );
   }
   for (const line of turnLines) {

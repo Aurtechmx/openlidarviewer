@@ -173,6 +173,15 @@ describe('scan route coordinator', () => {
     expect(ctx?.basename).toBe('tile');
   });
 
+  it('the export names the axis a Y-up scan is stored with, and its points count as Z-up', () => {
+    h = harness({ detect: 'interior' });
+    h.geometry.gathered = { ...h.geometry.gathered!, sourceUpAxis: 'y' };
+    const c = createScanRouteCoordinator(h.deps);
+    c.beginScan(true);
+    expect(c.spaceExport()?.storedUpAxis).toBe('y');
+    expect(c.spaceExport()?.upAxis).toBe('z');
+  });
+
   it('a report read from two shown scans names both, and the names stay as gathered', () => {
     h = harness({ detect: 'interior' });
     const names: Record<string, string> = { 'scan-1': 'east', 'scan-2': 'west' };

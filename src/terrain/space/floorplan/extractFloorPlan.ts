@@ -141,6 +141,8 @@ export interface FloorPlanModel {
   }>;
   /** How far the plan is turned from the scan's axes to stand square to the page. */
   readonly turnedRad?: number;
+  /** The scan axis that points up the page before that turn. Absent: +Y. */
+  readonly pageUp?: '+Z' | '−Z';
   /**
    * Rooms segmented by flood fill bounded by the wall-graph walls plus the
    * classified doorways' closed spans (roomDetect.ts). Door-separated rooms
@@ -246,6 +248,8 @@ export type FloorPlanNote =
   | { readonly code: 'line-walls'; readonly low: number; readonly high: number; readonly residualMm: number }
   | { readonly code: 'line-one-face'; readonly count: number; readonly of: number }
   | { readonly code: 'line-openings'; readonly doors: number; readonly windows: number }
+  | { readonly code: 'line-angled'; readonly count: number }
+  | { readonly code: 'line-rest'; readonly pct: number }
   | { readonly code: 'line-no-rooms' }
   | { readonly code: 'line-floor'; readonly above: number }
   | { readonly code: 'openings' }
@@ -269,6 +273,8 @@ export type FloorPlanNote =
 export interface FloorPlanParams {
   /** Detected up axis (from classifyScanShape). */
   readonly upAxis: Axis;
+  /** The axis the scan file stores as up, when the points were turned to `upAxis` first. Names the page's up direction. */
+  readonly storedUpAxis?: 'z' | 'y';
   /** Scale from source units to metres (default 1 — assume metres). */
   readonly unitToMetres?: number;
   /**
@@ -503,6 +509,36 @@ const emptyModel = (reasons: string[], notes: FloorPlanNote[]): FloorPlanModel =
   notes,
 });
 
+/** Below this share of the wall mask on the drawn outlines, walls went missing. */
+const MIN_KEPT_SHARE = 0.6;
+
+/** Share of the mask's cells inside the rings or within two cells of them. */
+function keptShare(grid: OccupancyGrid, rings: readonly Ring[]): number {
+  const reach = 2 * Math.max(grid.cellX, grid.cellY);
+  const isKept = (x: number, y: number): boolean => {
+    let odd = false;
+    for (const ring of rings) {
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [ax, ay] = ring[j];
+        const [bx, by] = ring[i];
+        if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) odd = !odd;
+        const length2 = (bx - ax) ** 2 + (by - ay) ** 2;
+        const t = length2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / length2)) : 0;
+        if (Math.hypot(ax + t * (bx - ax) - x, ay + t * (by - ay) - y) <= reach) return true;
+      }
+    }
+    return odd;
+  };
+  let cells = 0;
+  let on = 0;
+  for (let i = 0; i < grid.mask.length; i++) {
+    if (!grid.mask[i]) continue;
+    cells++;
+    if (isKept(grid.originX + ((i % grid.cols) + 0.5) * grid.cellX, grid.originY + (Math.floor(i / grid.cols) + 0.5) * grid.cellY)) on++;
+  }
+  return cells > 0 ? on / cells : 1;
+}
+
 /**
  * Trace + simplify (+ optionally snap, + optionally regularize) one mask
  * into rings, dropping speckle. Regularization (jog merge along the snap
@@ -632,7 +668,8 @@ export function extractFloorPlan(
   if ((params.fittedWalls ?? true) && (params.snapMode ?? SNAP_MODE) !== 'off' && (params.adaptiveBand ?? true)
     && params.bandLowM === undefined && params.bandHighM === undefined && slice.usedWallBand) {
     const plan = planFromLines(slice, (xs, ys) => floorFill(xs, ys).areaM2, { suitability: SUITABILITY_NOTE });
-    if (plan) return plan;
+    const up = params.storedUpAxis ?? params.upAxis;
+    if (plan) return up === 'z' ? plan : { ...plan, pageUp: up === 'y' ? '−Z' : '+Z' };
   }
 
   // ── 2. Density-thresholded wall mask + gap closing ──
@@ -703,6 +740,19 @@ export function extractFloorPlan(
     fromWallGraph = false;
     planGrid = wallGrid;
     wallRingsRaw = axes ? vectorise(wallGrid, axes.thetaRad, true) : vectorise(wallGrid, null, true);
+  }
+  // Thin curved or oblique walls can drop out of the graph and the clean-up.
+  // The traced outline that keeps the most of the mask is then drawn as it is.
+  let kept = keptShare(wallGrid, wallRingsRaw);
+  if (kept < MIN_KEPT_SHARE) {
+    for (const rings of [vectorise(wallGrid, axes?.thetaRad ?? null, true), unsnapped]) {
+      const share = keptShare(wallGrid, rings);
+      if (share <= kept) continue;
+      kept = share;
+      wallRingsRaw = rings;
+      planGrid = wallGrid;
+      fromWallGraph = false;
+    }
   }
   if (wallRingsRaw.length === 0) {
     return emptyModel(['No coherent wall outline could be traced.', SUITABILITY_NOTE], [{ code: 'no-outline' }, { code: 'suitability' }]);

@@ -87,11 +87,11 @@ const FITTED = {
     de: 'Wände als gerade Linien eingepasst',
   },
   orientationTurned: {
-    en: "Orientation: turned {deg}° from the scan's axes so the walls run square to the page. The arrow points along the scan's +Y axis, which is not checked against true north.",
-    es: 'Orientación: girada {deg}° respecto a los ejes del escaneo para que los muros queden a escuadra con la hoja. La flecha sigue el eje +Y del escaneo, que no se comprobó contra el norte verdadero.',
-    pt: 'Orientação: girada {deg}° em relação aos eixos da varredura para que as paredes fiquem em esquadro com a folha. A seta segue o eixo +Y da varredura, não conferido com o norte verdadeiro.',
-    fr: "Orientation : tournée de {deg}° par rapport aux axes du scan pour placer les murs d'équerre avec la feuille. La flèche suit l'axe +Y du scan, non vérifié par rapport au nord géographique.",
-    de: 'Ausrichtung: um {deg}° gegen die Achsen des Scans gedreht, damit die Wände rechtwinklig zum Blatt stehen. Der Pfeil folgt der +Y-Achse des Scans, die nicht gegen geografisch Nord geprüft ist.',
+    en: "Orientation: turned {deg}° from the scan's axes so the walls run square to the page. The arrow points along the scan's {axis} axis, which is not checked against true north.",
+    es: 'Orientación: girada {deg}° respecto a los ejes del escaneo para que los muros queden a escuadra con la hoja. La flecha sigue el eje {axis} del escaneo, que no se comprobó contra el norte verdadero.',
+    pt: 'Orientação: girada {deg}° em relação aos eixos da varredura para que as paredes fiquem em esquadro com a folha. A seta segue o eixo {axis} da varredura, não conferido com o norte verdadeiro.',
+    fr: "Orientation : tournée de {deg}° par rapport aux axes du scan pour placer les murs d'équerre avec la feuille. La flèche suit l'axe {axis} du scan, non vérifié par rapport au nord géographique.",
+    de: 'Ausrichtung: um {deg}° gegen die Achsen des Scans gedreht, damit die Wände rechtwinklig zum Blatt stehen. Der Pfeil folgt der {axis}-Achse des Scans, die nicht gegen geografisch Nord geprüft ist.',
   },
   roomsTotal: {
     en: 'Rooms total {area}',
@@ -155,6 +155,20 @@ const FITTED = {
     pt: '{count} de {of} trechos de parede foram escaneados de um só lado. São desenhados finos, atrás da face escaneada, e a espessura é desconhecida.',
     fr: "{count} portions de mur sur {of} n'ont été scannées que d'un côté. Elles sont dessinées fines, derrière la face scannée, et leur épaisseur est inconnue.",
     de: '{count} von {of} Wandabschnitten wurden nur von einer Seite gescannt. Sie sind dünn hinter der gescannten Seite gezeichnet, ihre Dicke ist unbekannt.',
+  },
+  lineAngled: {
+    en: 'Wall runs at another angle: {count}. Openings are not looked for in them.',
+    es: 'Tramos de muro en otro ángulo: {count}. No se buscan vanos en ellos.',
+    pt: 'Trechos de parede em outro ângulo: {count}. Não se procuram vãos neles.',
+    fr: 'Portions de mur à un autre angle : {count}. Les ouvertures n’y sont pas recherchées.',
+    de: 'Wandabschnitte in anderem Winkel: {count}. Öffnungen werden darin nicht gesucht.',
+  },
+  lineRest: {
+    en: '{pct}% of the points at that height lie off the drawn walls: tall furniture, curved walls or clutter. The plan leaves them out.',
+    es: 'El {pct} % de los puntos a esa altura queda fuera de los muros dibujados: muebles altos, muros curvos u objetos sueltos. El plano no los incluye.',
+    pt: '{pct}% dos pontos nessa altura ficam fora das paredes desenhadas: móveis altos, paredes curvas ou objetos soltos. A planta não os inclui.',
+    fr: '{pct} % des points à cette hauteur se trouvent hors des murs dessinés : meubles hauts, murs courbes ou objets divers. Le plan ne les montre pas.',
+    de: '{pct} % der Punkte in dieser Höhe liegen außerhalb der gezeichneten Wände: hohe Möbel, gekrümmte Wände oder lose Gegenstände. Der Plan lässt sie weg.',
   },
   lineOpenings: {
     en: 'Openings read from the wall faces: {doors} to the floor (doors, passages or full-height glazing) and {windows} above a sill (windows). A closed door flush with its wall reads as wall.',

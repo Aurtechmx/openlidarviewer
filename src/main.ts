@@ -1932,7 +1932,7 @@ function newObjectPanel(
       // Fresh dense gather: the 60 k routing snapshot is too sparse for wall
       // tracing (see FLOORPLAN_GATHER_POINTS).
       floorPlan = extractFloorPlan(floorPlanPositions(viewer, ctx, FLOORPLAN_GATHER_POINTS), {
-        upAxis: ctx.upAxis,
+        upAxis: ctx.upAxis, storedUpAxis: ctx.storedUpAxis,
         unitToMetres: ctx.unitToMetres, verticalUnitToMetres: ctx.verticalUnitToMetres, unitKnown: ctx.unitKnown, groundGrid: ctx.groundGrid,
         maxSamples: FLOORPLAN_GATHER_POINTS,
         ...FLOORPLAN_OPTIONS,
@@ -1968,7 +1968,7 @@ function newObjectPanel(
     // Fresh dense gather: the 60 k routing snapshot is too sparse for wall
     // tracing (see FLOORPLAN_GATHER_POINTS).
     const plan = extractFloorPlan(floorPlanPositions(viewer, ctx, FLOORPLAN_GATHER_POINTS), {
-      upAxis: ctx.upAxis,
+      upAxis: ctx.upAxis, storedUpAxis: ctx.storedUpAxis,
       unitToMetres: ctx.unitToMetres, verticalUnitToMetres: ctx.verticalUnitToMetres, unitKnown: ctx.unitKnown, groundGrid: ctx.groundGrid,
       maxSamples: FLOORPLAN_GATHER_POINTS,
       ...FLOORPLAN_OPTIONS,
