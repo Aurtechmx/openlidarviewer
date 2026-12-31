@@ -18,7 +18,8 @@ const CLICK_WAIT_MS = 100;
 /** The longest a rebuild waits, for a release the page is never told about. */
 const LONGEST_HOLD_MS = 5_000;
 
-export function createPressGuard(target: EventTarget): PressGuard {
+/** `counts` leaves out presses that hold nothing back, such as a drag on a resize corner. */
+export function createPressGuard(target: EventTarget, counts: (e: Event) => boolean = () => true): PressGuard {
   let pressed = false;
   let held: (() => void) | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -41,7 +42,8 @@ export function createPressGuard(target: EventTarget): PressGuard {
   // The control's own handler runs first, and may rebuild the list itself.
   const onClick = (): void => { release(); setTimeout(flush, 0); };
 
-  target.addEventListener('pointerdown', () => {
+  target.addEventListener('pointerdown', (e) => {
+    if (!counts(e)) return;
     if (pressed) release();
     pressed = true;
     timer = setTimeout(end, LONGEST_HOLD_MS);

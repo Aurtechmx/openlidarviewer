@@ -2553,12 +2553,15 @@ function renderProfileChart(
     // The fresh overlay's x labels are fitted to the floor width; fit them to this box.
     (chartEl as ProfileChartEl)._olvRefitXLabels?.();
   };
+  // A click on the drawing is lost when the drawing is replaced before the
+  // release. The resize grip belongs to the chart box, so its drag redraws live.
+  const press = createPressGuard(chartEl, (e) => e.target !== chartEl);
   // One redraw per frame while the grip is dragged.
   (chartEl as ProfileChartEl)._olvRelayout = (): void => {
     if (queued) return;
-    if (typeof requestAnimationFrame !== 'function') { redraw(); return; }
+    if (typeof requestAnimationFrame !== 'function') { press.run(redraw); return; }
     queued = true;
-    requestAnimationFrame(redraw);
+    requestAnimationFrame(() => press.run(redraw));
   };
   // Re-fit the x labels once the chart has a real width, and again on every
   // resize. The overlay `.olv-mp-chart-labels` is the label coordinate box, so

@@ -43,6 +43,44 @@ test('a profile opens when the list changes during the click', async ({ page }) 
   await expect(page.locator('.olv-mp-row')).toHaveCount(2);
 });
 
+/** Mark the drawing of the chart, so a drawing that replaces it is found without the mark. */
+const markDrawing = (page: Page) => page.locator('.olv-mp-chart svg').first().evaluate((svg) => svg.setAttribute('data-marked', ''));
+
+test('a profile opens when its chart is drawn again during the click', async ({ page }) => {
+  await placeProfile(page, dropDenseGridUtmLas);
+  await page.waitForTimeout(500);
+  await markDrawing(page);
+  await pressOn(page, '.olv-mp-chart-wrap');
+  await page.evaluate(async () => {
+    const wrap = document.querySelector<HTMLElement>('.olv-mp-chart-wrap')!;
+    wrap.style.width = `${wrap.clientWidth - 14}px`;
+    await new Promise((r) => setTimeout(r, 300));
+  });
+  await page.mouse.up();
+  await expect(page.locator('.olv-workbench')).toBeVisible({ timeout: 20_000 });
+  // The chart is drawn at its new width once the click is over.
+  await expect(page.locator('.olv-mp-chart svg[data-marked]')).toHaveCount(0);
+});
+
+test('dragging the resize corner of a profile chart redraws it before the release', async ({ page, browserName }) => {
+  await placeProfile(page, dropDenseGridUtmLas);
+  const chart = page.locator('.olv-mp-chart').first();
+  await chart.evaluate((el) => el.scrollIntoView({ block: 'end' }));
+  await page.waitForTimeout(500);
+  await markDrawing(page);
+  const box = (await chart.boundingBox())!;
+  const corner = { x: box.x + box.width - 4, y: box.y + box.height - 4 };
+  await page.mouse.move(corner.x, corner.y);
+  await page.mouse.down();
+  await page.mouse.move(corner.x, corner.y - 40, { steps: 5 });
+  // The test driver's mouse does not move WebKit's own resize corner, so the size is set while the press holds.
+  if (browserName === 'webkit') await chart.evaluate((el, h) => { el.style.height = `${h}px`; }, box.height - 40);
+  await expect.poll(async () => (await chart.boundingBox())!.height).toBeLessThan(box.height - 20);
+  await expect(chart.locator('svg[data-marked]')).toHaveCount(0);
+  await page.mouse.up();
+  await expect(page.locator('.olv-workbench')).toHaveCount(0);
+});
+
 test('a change made during a press that ends elsewhere still reaches the list', async ({ page }) => {
   await placeProfile(page, dropDenseGridUtmLas);
   await pressOn(page, '.olv-mp-chart-wrap');

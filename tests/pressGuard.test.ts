@@ -35,6 +35,12 @@ describe('createPressGuard', () => {
     expect(redraw).toHaveBeenCalledTimes(1);
   });
 
+  it('holds nothing back for a press that does not count', () => {
+    guard = createPressGuard(target, () => false);
+    press();
+    expect(held()).toBe(false);
+  });
+
   it('redraws once after the click', () => {
     press();
     expect(held()).toBe(true);
