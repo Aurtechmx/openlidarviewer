@@ -363,7 +363,9 @@ export class ObjectPanel {
       leadIdx = 0;
     }
     const lead = reasons[leadIdx];
-    const rest = reasons.filter((_, i) => i !== leadIdx);
+    // Where the lowest level starts changes how its figures read, so this line shows beside any lead.
+    const closeIdx = reasons.findIndex((r) => r.startsWith('Another broad surface lies'));
+    const rest = reasons.filter((_, i) => i !== leadIdx && i !== closeIdx);
     const isPreliminary = leadIdx === partialIdx && partialIdx >= 0;
 
     this._body.append(
@@ -372,6 +374,7 @@ export class ObjectPanel {
         text: lead,
       }),
     );
+    if (closeIdx >= 0 && closeIdx !== leadIdx) this._body.append(el('div', { className: 'olv-object-note is-lead', text: reasons[closeIdx] }));
 
     if (rest.length === 0) return;
     // ONE collapsed disclosure for the secondary caveats. Native
@@ -415,7 +418,7 @@ export class ObjectPanel {
     choice.levels.forEach((level, i) => {
       add(`Level ${i + 1}`, i, i === 0
         ? 'Clip to this level and measure it on its own.'
-        : `Clip to this level and measure it on its own. Its floor is about ${h.len(level.floorM - base)} above Level 1.`);
+        : `Clip to this level and measure it on its own. Its floor is about ${h.len(level.floorM - base)} above the lowest surface.`);
     });
     this._body.append(row);
   }

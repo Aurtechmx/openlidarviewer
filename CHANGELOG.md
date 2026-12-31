@@ -6,7 +6,7 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 
 ### Added
 
-- Level buttons in the Space panel. When an interior has more than one level, each gets a button that closes the clip box on it. The figures, the space report and the floor plan then cover that level alone, and the exported files are named after it. All levels puts back the earlier clip.
+- Level buttons in the Space panel. When an interior has more than one level, each gets a button that closes the clip box on it. The figures, the space report and the floor plan then cover that level alone, and the exported files are named after it. All levels puts back the earlier clip. The panel and the report say when another broad surface lies a short way above the lowest one, such as a ground floor above outside ground.
 - The Space panel gives the ceiling height of a room scanned a few degrees off level from planes fitted to its floor and ceiling, with their perpendicular spacing, tilt and support. It needs a known unit and one level.
 - PCD scanner fields such as ring, time and reflectivity are kept when the file opens and written as Extra Bytes by a LAS 1.4 export. A load warning names the fields that are not kept.
 - `.xyzi`, `.xyzrgb`, `.xyzirgb` and `.xyzrgbi` files open, with columns in the order the extension gives. MCAP and ROS bag recordings are refused with the step to take first.

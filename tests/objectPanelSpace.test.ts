@@ -246,6 +246,23 @@ describe('ObjectPanel: space / object routing', () => {
     expect(root.textContent).toMatch(/pragmatic estimates, not a certified survey/);
   });
 
+  it('shows that a second surface is close above the lowest one, beside the unit line', async () => {
+    const { ObjectPanel } = await import('../src/ui/ObjectPanel');
+    const { spaceMetrics } = await import('../src/terrain/spaceMetrics');
+    const { classifyScanShape } = await import('../src/terrain/scanShape');
+    const pos = room();
+    const shape = classifyScanShape(pos);
+    const space = spaceMetrics(pos, { upAxis: shape.up, spaceKind: 'interior', unitKnown: false });
+    const close = 'Another broad surface lies a short way above the lowest one.';
+    const leads = (reasons: readonly string[]): string[] => {
+      const panel = new ObjectPanel();
+      panel.showSpace({ ...space, reasons }, shape);
+      return flatten(panel.element as unknown as FakeEl).filter((e) => e.className.includes('is-lead')).map((e) => e.textContent);
+    };
+    expect(leads(space.reasons)).toHaveLength(1);
+    expect(leads([...space.reasons, close])).toEqual([expect.stringMatching(/^Coordinate units are unverified/), close]);
+  });
+
   it('promotes the unverified-unit caveat to the VISIBLE lead (unknown-unit CRS)', async () => {
     const { ObjectPanel } = await import('../src/ui/ObjectPanel');
     const { spaceMetrics } = await import('../src/terrain/spaceMetrics');

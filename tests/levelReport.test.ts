@@ -83,6 +83,9 @@ describe('Multi-level interior estimates', () => {
       const bytes = await buildSpaceReportPdf({ space, floorPlan, name: 'Two levels', locale });
       const text = (await extractTextOps(bytes)).map(o => o.text).join(' ').replace(/\s+/g, ' ');
       expect(text).toContain(words.noteMultipleLevels);
+      expect(text).not.toContain(words.noteCloseSurface);
+      const near = buildSpaceReportContent({ space: { ...space, notes: [{ code: 'close-surface' }], reasons: [SPACE_REPORT_TEXT.en.noteCloseSurface] }, locale });
+      expect(JSON.stringify(near)).toContain(JSON.stringify(words.noteCloseSurface).slice(1, -1));
       expect(text).not.toMatch(/\b639 m|\b5[.,]7 m\b/);
     }, 30000);
   }

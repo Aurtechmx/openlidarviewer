@@ -117,6 +117,41 @@ describe('spaceMetrics: storeys & units & objects', () => {
     expect(m.notes?.some((n) => n.code === 'ceiling-missing')).toBe(false);
   });
 
+  /** Two storeys of walls and slabs. The top ceiling covers a strip, so the storeys below outweigh it. */
+  const house = (top: 'ceiling' | 'open'): [number, number, number][] => {
+    const p: [number, number, number][] = [];
+    const slab = (z: number, depth = 100): void => {
+      for (let x = 0; x <= 100; x += 2) for (let y = 0; y <= depth; y += 2) p.push([x / 10, y / 10, z]);
+    };
+    slab(0); slab(2.6); slab(3);
+    if (top === 'ceiling') slab(5.4, 24);
+    for (let k = 1; k < 60; k++) for (let x = 0; x <= 100; x++) {
+      const [a, z] = [x / 10, k / 10];
+      if (z < 5.6) p.push([a, 0, z], [a, 10, z], [0, a, z], [10, a, z]);
+    }
+    return p;
+  };
+  const inside = { upAxis: 'z', spaceKind: 'interior' } as const;
+  const codes = (p: [number, number, number][]): string[] => (spaceMetrics(pts(p), inside).notes ?? []).map((n) => n.code);
+
+  it('finds the levels when the top ceiling is a small share of all points', () => {
+    const m = spaceMetrics(pts(house('ceiling')), inside);
+    expect([m.storyCount, m.levels?.length, m.ceilingHeightM]).toEqual([2, 2, null]);
+    expect(m.levels![1].floorM).toBeCloseTo(3, 1);
+  });
+
+  it('counts one storey when the top one has walls and no ceiling', () => {
+    const m = spaceMetrics(pts(house('open')), inside);
+    expect([m.storyCount, m.levels]).toEqual([1, undefined]);
+  });
+
+  it('says when a ground floor lies a short way above outside ground', () => {
+    const outside: [number, number, number][] = [];
+    for (let x = -20; x <= 120; x += 2) for (let y = -20; y <= 120; y += 2) outside.push([x / 10, y / 10, -1.8]);
+    expect(codes(house('ceiling'))).not.toContain('close-surface');
+    expect(codes([...house('ceiling'), ...outside])).toContain('close-surface');
+  });
+
   it('gives a tall hall its ceiling height, and withholds it when racks fill a level of their own', () => {
     const hall: [number, number, number][] = [];
     const slab = (y0: number, y1: number, z: number): void => {
