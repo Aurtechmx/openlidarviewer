@@ -62,7 +62,7 @@ test('a profile opens when its chart is drawn again during the click', async ({ 
   await expect(page.locator('.olv-mp-chart svg[data-marked]')).toHaveCount(0);
 });
 
-test('dragging the resize corner of a profile chart redraws it before the release', async ({ page }) => {
+test('dragging the resize corner of a profile chart redraws it before the release', async ({ page, browserName }) => {
   await placeProfile(page, dropDenseGridUtmLas);
   const chart = page.locator('.olv-mp-chart').first();
   await chart.evaluate((el) => el.scrollIntoView({ block: 'end' }));
@@ -73,6 +73,8 @@ test('dragging the resize corner of a profile chart redraws it before the releas
   await page.mouse.move(corner.x, corner.y);
   await page.mouse.down();
   await page.mouse.move(corner.x, corner.y - 40, { steps: 5 });
+  // The test driver's mouse does not move WebKit's own resize corner, so the size is set while the press holds.
+  if (browserName === 'webkit') await chart.evaluate((el, h) => { el.style.height = `${h}px`; }, box.height - 40);
   await expect.poll(async () => (await chart.boundingBox())!.height).toBeLessThan(box.height - 20);
   await expect(chart.locator('svg[data-marked]')).toHaveCount(0);
   await page.mouse.up();
