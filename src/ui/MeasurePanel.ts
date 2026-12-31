@@ -1667,7 +1667,13 @@ export class MeasurePanel {
       // A panel opened from here gives focus back to this row's chart, even after a re-render.
       chartWrap.dataset.focusKey = `profile-chart:${s.id}`;
       const openProfileFocus = (): void => this._openProfileFocus(s, chartWrap);
-      chartWrap.addEventListener('click', openProfileFocus);
+      // Browsers send a click after a drag of the resize corner. A press that changed the height opens nothing.
+      let pressedHeight = 0;
+      chartWrap.addEventListener('pointerdown', () => { pressedHeight = chart.offsetHeight; });
+      chartWrap.addEventListener('click', (e) => {
+        if (e.detail > 0 && pressedHeight > 0 && Math.abs(chart.offsetHeight - pressedHeight) > 1) return;
+        openProfileFocus();
+      });
       chartWrap.addEventListener('keydown', (e) => {
         // Only when the wrapper itself has focus, so a key pressed on a control
         // inside the chart stays with that control.

@@ -62,23 +62,34 @@ test('a profile opens when its chart is drawn again during the click', async ({ 
   await expect(page.locator('.olv-mp-chart svg[data-marked]')).toHaveCount(0);
 });
 
-test('dragging the resize corner of a profile chart redraws it before the release', async ({ page, browserName }) => {
+test('dragging the resize corner of a profile chart redraws it before the release and opens nothing', async ({ page }) => {
   await placeProfile(page, dropDenseGridUtmLas);
   const chart = page.locator('.olv-mp-chart').first();
-  await chart.evaluate((el) => el.scrollIntoView({ block: 'end' }));
-  await page.waitForTimeout(500);
-  await markDrawing(page);
-  const box = (await chart.boundingBox())!;
+  // The list is redrawn when the profile's figures arrive, and the chart when it has its real width.
+  let box = { x: 0, y: 0, width: 0, height: 0 };
+  await expect(async () => {
+    await chart.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await markDrawing(page);
+    const before = await chart.boundingBox();
+    await page.waitForTimeout(700);
+    await expect(chart.locator('svg[data-marked]')).toHaveCount(1, { timeout: 1 });
+    box = (await chart.boundingBox())!;
+    expect(box).toEqual(before);
+  }).toPass({ timeout: 60_000 });
+  const { height } = box;
   const corner = { x: box.x + box.width - 4, y: box.y + box.height - 4 };
   await page.mouse.move(corner.x, corner.y);
   await page.mouse.down();
   await page.mouse.move(corner.x, corner.y - 40, { steps: 5 });
-  // The test driver's mouse does not move WebKit's own resize corner, so the size is set while the press holds.
-  if (browserName === 'webkit') await chart.evaluate((el, h) => { el.style.height = `${h}px`; }, box.height - 40);
-  await expect.poll(async () => (await chart.boundingBox())!.height).toBeLessThan(box.height - 20);
+  // Some test drivers' mouse does not move WebKit's own resize corner, so the size is set while the press holds.
+  if ((await chart.boundingBox())!.height > height - 20) await chart.evaluate((el, h) => { el.style.height = `${h}px`; }, height - 40);
+  await expect.poll(async () => (await chart.boundingBox())!.height).toBeLessThan(height - 20);
   await expect(chart.locator('svg[data-marked]')).toHaveCount(0);
   await page.mouse.up();
+  await page.waitForTimeout(2_000); // the workbench is loaded when it is first opened
   await expect(page.locator('.olv-workbench')).toHaveCount(0);
+  await chart.click();
+  await expect(page.locator('.olv-workbench')).toBeVisible({ timeout: 60_000 });
 });
 
 test('a change made during a press that ends elsewhere still reaches the list', async ({ page }) => {
