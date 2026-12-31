@@ -10,8 +10,8 @@ import { floorPlanSvg } from '../src/terrain/space/floorplan/floorPlanSvg';
 
 const TURN = (20 * Math.PI) / 180;
 
-/** `head` puts wall over the doorway. `furniture` stands a wardrobe-high block and low clutter in the first room. */
-function building(opts: { head?: boolean; furniture?: boolean; window?: boolean; ground?: boolean; upstairs?: boolean } = {}): Float32Array {
+/** `head` puts wall over the doorway. `single` leaves the first room alone, with no doorway. `furniture` stands a wardrobe-high block and low clutter in the first room. */
+function building(opts: { head?: boolean; furniture?: boolean; window?: boolean; ground?: boolean; upstairs?: boolean; single?: boolean } = {}): Float32Array {
   const out: number[] = [];
   let seed = 1;
   const noise = (): number => { seed = (seed * 16807) % 2147483647; return (seed / 2147483647 - 0.5) * 0.006; };
@@ -27,9 +27,12 @@ function building(opts: { head?: boolean; furniture?: boolean; window?: boolean;
   const door = (a: number, z: number): boolean => a > 1 && a < 1.9 && (!opts.head || z < 2.05);
   const pane = (a: number, z: number): boolean => opts.window === true && a > 1 && a < 2.2 && z > 0.85 && z < 2.05;
   wall(0, 0, 4, 0, pane); wall(0, 3, 4, 3); wall(0, 0, 0, 3);
-  wall(4, 0, 4, 3, door); wall(4.1, 0, 4.1, 3, door);
-  wall(4.1, 0, 7.1, 0); wall(4.1, 3, 7.1, 3); wall(7.1, 0, 7.1, 3);
-  for (const z of [0, 2.5]) for (let x = 0; x < 7.1; x += 0.05) for (let y = 0; y < 3; y += 0.05) put(x, y, z);
+  if (opts.single) wall(4, 0, 4, 3);
+  else {
+    wall(4, 0, 4, 3, door); wall(4.1, 0, 4.1, 3, door);
+    wall(4.1, 0, 7.1, 0); wall(4.1, 3, 7.1, 3); wall(7.1, 0, 7.1, 3);
+  }
+  for (const z of [0, 2.5]) for (let x = 0; x < (opts.single ? 4 : 7.1); x += 0.05) for (let y = 0; y < 3; y += 0.05) put(x, y, z);
   if (opts.furniture) {
     for (let x = 1; x < 2.4; x += 0.02) for (let y = 1; y < 1.8; y += 0.04) for (const z of [0.3, 0.5, 0.75, 1.1]) put(x, y, z);
   }
@@ -70,6 +73,20 @@ describe('a floor plan drawn from fitted walls', () => {
 
   it('does not draw furniture as wall', () => {
     expect(plan({ head: true, furniture: true }).wallRings).toHaveLength(plan({ head: true }).wallRings.length);
+  });
+
+  it('gives an overall size that ends at the scanned faces', () => {
+    const m = plan({ head: true });
+    expect(Math.abs(m.widthM - 7.1)).toBeLessThan(0.02);
+    expect(Math.abs(m.depthM - 3)).toBeLessThan(0.02);
+  });
+
+  it('lists a single closed room with its size', () => {
+    const m = plan({ single: true });
+    expect(m.rooms).toHaveLength(1);
+    expect(Math.abs(m.rooms[0].sizeM![0] - 4)).toBeLessThan(0.02);
+    expect(Math.abs(m.rooms[0].sizeM![1] - 3)).toBeLessThan(0.02);
+    expect(Math.abs(m.widthM - 4)).toBeLessThan(0.02);
   });
 
   it('says when its floor lies above a lower surface', () => {

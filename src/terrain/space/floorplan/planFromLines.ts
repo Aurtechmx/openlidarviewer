@@ -86,6 +86,21 @@ function scannedRooms(lines: PlanLines, grid: OccupancyGrid, fx: Float64Array, f
   });
 }
 
+/**
+ * Extent of the walls along one page axis, 0 across and 1 up. A wall scanned
+ * from one side counts to its scanned face: the strip behind it is only drawn.
+ */
+function measuredSpan(walls: readonly PlanWall[], axis: 0 | 1): number {
+  const crossing = walls.filter((w) => w.axis !== axis);
+  const drawn = crossing.filter((w) => !w.bothFaces);
+  const scanned = (at: number): number => drawn.find((w) => at >= w.low - 1e-6 && at <= w.high + 1e-6)?.face ?? at;
+  const ends = [
+    ...crossing.flatMap((w) => (w.bothFaces ? [w.low, w.high] : [w.face])),
+    ...walls.filter((w) => w.axis === axis).flatMap((w) => [scanned(w.from), scanned(w.to)]),
+  ];
+  return ends.reduce((a, b) => Math.max(a, b), -Infinity) - ends.reduce((a, b) => Math.min(a, b), Infinity);
+}
+
 interface Candidate {
   readonly lines: PlanLines;
   readonly floorM: number;
@@ -136,10 +151,6 @@ export function planFromLines(
   }
   if (!best) return null;
   const { lines, floorM, wallRings, bbox, fx, fy, found } = best;
-  const [x0, y0, x1, y1] = bbox;
-  let roomSegmentation: FloorPlanModel['roomSegmentation'] = 'unsegmented';
-  if (found.length === 1) roomSegmentation = 'open-space';
-  else if (found.length > 1) roomSegmentation = 'rooms';
   const both = lines.walls.filter((w) => w.bothFaces).map((w) => w.high - w.low).sort((a, b) => a - b);
   const oneFace = lines.walls.length - both.length;
   const doors = lines.openings.filter((o) => o.kind === 'door').length;
@@ -193,16 +204,16 @@ export function planFromLines(
     unknownGaps: [],
     openings: lines.openings.map((o) => ({ ring: rectangle(o), axis: o.axis, kind: o.kind, open: o.open })),
     turnedRad: lines.thetaRad,
-    rooms: roomSegmentation === 'rooms' ? found : [],
-    roomSegmentation,
-    openSpaceAreaM2: roomSegmentation === 'open-space' ? found[0].areaM2 : 0,
+    rooms: found,
+    roomSegmentation: found.length > 0 ? 'rooms' : 'unsegmented',
+    openSpaceAreaM2: 0,
     fromWallGraph: false,
     wallGraphNodeCount: 0,
     wallGraphEdgeCount: 0,
     wallThicknessM: both.length > 0 ? both[both.length >> 1] : null,
     thicknessNormalized: false,
-    widthM: x1 - x0,
-    depthM: y1 - y0,
+    widthM: measuredSpan(lines.walls, 0),
+    depthM: measuredSpan(lines.walls, 1),
     bbox,
     cellSizeM: ROOM_CELL_M,
     floorAreaM2: floorArea(fx, fy),
