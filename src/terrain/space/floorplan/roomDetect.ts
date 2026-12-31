@@ -84,6 +84,8 @@ export interface RoomRegion {
   readonly areaM2: number;
   /** Label anchor: the region's pole of inaccessibility, plan metres. */
   readonly label: readonly [number, number];
+  /** Width and depth between the wall faces, metres, for a rectangular room. */
+  readonly sizeM?: readonly [number, number];
   /** Region size in cells (diagnostics / tests). */
   readonly cellCount: number;
 }

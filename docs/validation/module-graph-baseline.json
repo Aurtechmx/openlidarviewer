@@ -480,7 +480,7 @@
     "components": []
   },
   "context": {
-    "filesScanned": 1721,
+    "filesScanned": 1723,
     "inlineTypeOnlyImports": 4,
     "note": "inlineTypeOnlyImports counts declarations whose named bindings are all inline `type` specifiers. Under verbatimModuleSyntax the declaration survives as `import {} from \"x\"`, a module load with no binding, so it is counted as a runtime edge above.",
     "topFanIn": [

@@ -97,6 +97,7 @@ import {
 } from './regularize';
 import { normalizeWallThickness, classifyWallGaps, type PlanGap } from './centerline';
 import { buildWallGraph, extrudeWallGraph } from './wallGraph';
+import { planFromLines } from './planFromLines';
 import { detectRooms, type RoomRegion, type RoomSegmentation } from './roomDetect';
 
 export type { PlanGap } from './centerline';
@@ -129,6 +130,17 @@ export interface FloorPlanModel {
    */
   readonly doorways: ReadonlyArray<PlanGap>;
   readonly unknownGaps: ReadonlyArray<PlanGap>;
+  /** Doors and windows read from the wall faces, on a plan drawn from fitted walls. */
+  readonly openings?: ReadonlyArray<{
+    readonly ring: PlanRing;
+    /** The plan axis the wall runs along: 0 across the page, 1 up it. */
+    readonly axis: 0 | 1;
+    readonly kind: 'door' | 'window';
+    /** The scan sees through it. */
+    readonly open: boolean;
+  }>;
+  /** How far the plan is turned from the scan's axes to stand square to the page. */
+  readonly turnedRad?: number;
   /**
    * Rooms segmented by flood fill bounded by the wall-graph walls plus the
    * classified doorways' closed spans (roomDetect.ts). Door-separated rooms
@@ -231,6 +243,11 @@ export type FloorPlanNote =
   | { readonly code: 'slice-sparse' }
   | { readonly code: 'no-outline' }
   | { readonly code: 'suitability' }
+  | { readonly code: 'line-walls'; readonly low: number; readonly high: number; readonly residualMm: number }
+  | { readonly code: 'line-one-face'; readonly count: number; readonly of: number }
+  | { readonly code: 'line-openings'; readonly doors: number; readonly windows: number }
+  | { readonly code: 'line-no-rooms' }
+  | { readonly code: 'line-floor'; readonly above: number }
   | { readonly code: 'openings' }
   | { readonly code: 'band-none' }
   | { readonly code: 'band-floor'; readonly low: number; readonly high: number; readonly adapted: boolean }
@@ -293,6 +310,8 @@ export interface FloorPlanParams {
    * shows none — the sheet says so). Defaults to the module {@link SNAP_MODE}.
    */
   readonly snapMode?: SnapMode;
+  /** Draw a rectilinear interior from fitted straight walls. Default true; false always traces the wall mask. */
+  readonly fittedWalls?: boolean;
   /** Openings at least this wide are never sealed by closing. Default 0.6 m. */
   readonly keepOpenM?: number;
   /** Minimum points for any extraction at all. Default 500. */
@@ -521,6 +540,38 @@ function vectorise(
  * Run the full pipeline. Degenerate input (< minPoints) returns an honest
  * empty model rather than a fabricated outline.
  */
+/** The light interior fill, and the scanned floor's area. */
+function floorFill(xs: Float64Array, ys: Float64Array): { rings: Ring[]; areaM2: number | null } {
+  let floorRings: Ring[] = [];
+  let floorAreaM2: number | null = null;
+  if (xs.length >= 64) {
+    const floorGrid = buildOccupancyMask(xs, ys, xs.length, {
+      cellMinM: FLOOR_CELL_MIN_M,
+      cellMaxM: FLOOR_CELL_MAX_M,
+      // Presence, not density: the floor is one return thick, so any return
+      // marks the cell scanned. The area figure must count those cells.
+      minCellCount: 1,
+      thresholdFrac: 0,
+    });
+    if (floorGrid) {
+      floorAreaM2 = maskAreaM2(floorGrid);
+      // Close 1 cell to heal pinholes in the fill, but measure area BEFORE
+      // closing — the area must describe scanned floor, not healed floor.
+      const closed = closeMask(floorGrid, 1);
+      const floorCell = Math.max(floorGrid.cellX, floorGrid.cellY);
+      floorRings = capRingVertices(
+        vectorise(closed, null, false, FLOOR_SIMPLIFY_CELLS)
+          .filter((r) => ringSignedArea(r) > 0)
+          .sort((a, b) => ringSignedArea(b) - ringSignedArea(a))
+          .slice(0, FLOOR_MAX_RINGS),
+        floorCell,
+        FLOOR_VERTEX_BUDGET,
+      );
+    }
+  }
+  return { rings: floorRings, areaM2: floorAreaM2 };
+}
+
 export function extractFloorPlan(
   positions: Float32Array | ReadonlyArray<number>,
   params: FloorPlanParams,
@@ -574,6 +625,14 @@ export function extractFloorPlan(
   });
   if (slice.count < 64) {
     return emptyModel(['No wall-height structure found in the scan.', SUITABILITY_NOTE], [{ code: 'no-wall-height' }, { code: 'suitability' }]);
+  }
+
+  // A rectilinear interior is drawn from fitted lines. Anything else, or a plan
+  // with its own band or with walls left as traced, goes through the mask below.
+  if ((params.fittedWalls ?? true) && (params.snapMode ?? SNAP_MODE) !== 'off' && (params.adaptiveBand ?? true)
+    && params.bandLowM === undefined && params.bandHighM === undefined && slice.usedWallBand) {
+    const plan = planFromLines(slice, (xs, ys) => floorFill(xs, ys).areaM2, { suitability: SUITABILITY_NOTE });
+    if (plan) return plan;
   }
 
   // ── 2. Density-thresholded wall mask + gap closing ──
@@ -703,33 +762,9 @@ export function extractFloorPlan(
   // floor area — if the "rooms" cover only a sliver of the floor (a leaking
   // open plan), it reports an honest open-space / unsegmented outcome instead
   // of numbering micro-pockets. So the floor area must exist first.
-  let floorRings: Ring[] = [];
-  let floorAreaM2: number | null = null;
-  if (slice.floorCount >= 64) {
-    const floorGrid = buildOccupancyMask(slice.floorXs, slice.floorYs, slice.floorCount, {
-      cellMinM: FLOOR_CELL_MIN_M,
-      cellMaxM: FLOOR_CELL_MAX_M,
-      // Presence, not density: the floor is one return thick, so any return
-      // marks the cell scanned. The area figure must count those cells.
-      minCellCount: 1,
-      thresholdFrac: 0,
-    });
-    if (floorGrid) {
-      floorAreaM2 = maskAreaM2(floorGrid);
-      // Close 1 cell to heal pinholes in the fill, but measure area BEFORE
-      // closing — the area must describe scanned floor, not healed floor.
-      const closed = closeMask(floorGrid, 1);
-      const floorCell = Math.max(floorGrid.cellX, floorGrid.cellY);
-      floorRings = capRingVertices(
-        vectorise(closed, null, false, FLOOR_SIMPLIFY_CELLS)
-          .filter((r) => ringSignedArea(r) > 0)
-          .sort((a, b) => ringSignedArea(b) - ringSignedArea(a))
-          .slice(0, FLOOR_MAX_RINGS),
-        floorCell,
-        FLOOR_VERTEX_BUDGET,
-      );
-    }
-  }
+  const floor = floorFill(slice.floorXs, slice.floorYs);
+  const floorRings = floor.rings;
+  const floorAreaM2 = floor.areaM2;
 
   // ── 4.6. Room segmentation (roomDetect.ts): flood fill of the free space
   //         bounded by the plan walls + the classified doorways' closed

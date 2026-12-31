@@ -342,7 +342,7 @@ describe('extractFloorPlan — furnished room (the realism round)', () => {
       furniture: [[4.5, 3.5, 5.5, 4.0]],
       stub: [2.0, 7.85, 8.0],
     }),
-    { upAxis: 'z' },
+    { upAxis: 'z', fittedWalls: false },
   );
 
   it('drops the furniture island from the wall poché', () => {
@@ -409,7 +409,7 @@ describe('extractFloorPlan — stair-step wall straightened', () => {
     }
     return Float32Array.from(t);
   }
-  const model = extractFloorPlan(jitterRoom(), { upAxis: 'z' });
+  const model = extractFloorPlan(jitterRoom(), { upAxis: 'z', fittedWalls: false });
 
   it('straightens the jittered wall to within a cell of one line', () => {
     expect(model.snappedToAxes).toBe(true);
@@ -455,7 +455,7 @@ describe('extent reconciliation — plan, clip bbox, and the Space panel agree',
     return Float32Array.from(t);
   }
   const pts = roomWithArm();
-  const model = extractFloorPlan(pts, { upAxis: 'z' });
+  const model = extractFloorPlan(pts, { upAxis: 'z', fittedWalls: false });
   const space = spaceMetrics(pts, { upAxis: 'z', spaceKind: 'interior' });
 
   it('exposes the clip bbox and keeps the plan inside it', () => {
@@ -518,7 +518,7 @@ describe('contents-hint cap — a cluttered interior is not stippled with specks
     return Float32Array.from(t);
   }
 
-  const model = extractFloorPlan(clutteredRoom(), { upAxis: 'z' });
+  const model = extractFloorPlan(clutteredRoom(), { upAxis: 'z', fittedWalls: false });
 
   it('classifies many islands but DRAWS at most MAX_CONTENTS_HINTS of them', () => {
     expect(model.contentsCount).toBeGreaterThan(MAX_CONTENTS_HINTS); // many found

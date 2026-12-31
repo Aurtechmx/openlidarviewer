@@ -208,6 +208,7 @@ export type SpaceNote =
       readonly clipped?: boolean;
     }
   | { readonly code: 'multiple-levels' }
+  | { readonly code: 'close-surface' }
   | { readonly code: 'ceiling-approximate' }
   | { readonly code: 'ceiling-missing' }
   | { readonly code: 'walls-estimate' }
@@ -362,6 +363,19 @@ const upOffsets = (a: Axis): { v: number; h1: number; h2: number } => {
   return { v: 2, h1: 0, h2: 1 };
 };
 
+interface StoreyFloors {
+  /** Lowest first. */
+  readonly floors: number[];
+  /** A second broad surface with a room above it lies less than a storey above the lowest floor. */
+  readonly closeSurface: boolean;
+}
+/** Nearer the floor than this, a surface is furniture or uneven ground. */
+const CLOSE_SURFACE_M = 1;
+/** A ceiling lies at least this far above its floor. */
+const MIN_CEILING_M = 1.9;
+/** Share of its storey's points a top ceiling holds. */
+const TOP_CEILING_SHARE = 0.06;
+
 /**
  * The floors of the storeys in the height histogram, lowest first. A storey is a strong FLOOR peak with
  * a genuine room above it AND a real floor-to-floor separation to the next one.
@@ -378,11 +392,11 @@ const upOffsets = (a: Axis): { v: number; h1: number; h2: number } => {
  *     single tall room's ceiling (a strong high peak with empty space below it)
  *     from being mistaken for a second floor.
  */
-function storeyFloors(hist: Float64Array, binW: number, minV: number, total: number): number[] {
+function storeyFloors(hist: Float64Array, binW: number, minV: number, total: number): StoreyFloors {
   const B = hist.length;
   let maxC = 0;
   for (let i = 0; i < B; i++) if (hist[i] > maxC) maxC = hist[i];
-  if (maxC <= 0) return [];
+  if (maxC <= 0) return { floors: [], closeSurface: false };
   const thresh = 0.25 * maxC;
   const peaks: Array<{ level: number; count: number }> = [];
   for (let i = 0; i < B; i++) {
@@ -430,7 +444,30 @@ function storeyFloors(hist: Float64Array, binW: number, minV: number, total: num
       prevFloorLevel = p.level;
     }
   }
-  return floors.length > 0 ? floors : [minV];
+  const lowest = peaks[0]?.level ?? minV;
+  // Walls fill every height about evenly, so the median bin is their share.
+  const walls = [...hist].sort((a, b) => a - b)[B >> 1];
+  const closeSurface = peaks.some((p) => p.count >= 2 * walls && p.level - lowest >= CLOSE_SURFACE_M && p.level - lowest < STOREY_SEP_M
+    && massBetween(p.level + 0.5, p.level + 4.0) > MIN_ROOM_MASS);
+  return { floors: floors.length > 0 ? floors : [minV], closeSurface };
+}
+
+/**
+ * Whether the storey over `floor`, the highest one, has a ceiling in the
+ * histogram. Every storey below adds points, so its ceiling is weighed against
+ * its own storey, and has to stand out from the walls under it.
+ */
+function topStoreyCeiling(hist: Float64Array, binW: number, minV: number, floor: number): boolean {
+  const from = Math.max(0, Math.ceil((floor + 0.5 - minV) / binW));
+  const lowest = Math.max(from + 1, Math.ceil((floor + MIN_CEILING_M - minV) / binW));
+  let total = 0;
+  for (let i = from; i < hist.length; i++) total += hist[i];
+  let peak = lowest;
+  for (let i = lowest + 1; i < hist.length; i++) if (hist[i] > hist[peak]) peak = i;
+  if (peak >= hist.length || hist[peak] < TOP_CEILING_SHARE * total) return false;
+  let walls = 0;
+  for (let i = from; i < peak; i++) walls += hist[i];
+  return hist[peak] >= 2 * (walls / (peak - from));
 }
 
 export function spaceMetrics(
@@ -688,6 +725,9 @@ export function spaceMetrics(
 
   // Floor present when EITHER a strong low peak OR good band coverage says so.
   const floorPresent = exV > 0 && (floorPeakStrong || floorCoverage >= PLANE_COVER);
+  const { floors, closeSurface } = storeyFloors(hist, binW, minV, m);
+  const topCeiling = spaceKind === 'interior' && floors.length > 1
+    && topStoreyCeiling(hist, binW, minV, floors.at(-1)!);
   // Interior-cell evidence gate for the ceiling: when the footprint has interior
   // cells at all, require that a meaningful share of them carry a top-band
   // return. Wall tops alone (perimeter-only top-band mass) must never read as a
@@ -698,7 +738,7 @@ export function spaceMetrics(
   // Ceiling present (requires a floor) when EITHER a strong, separated high peak
   // OR good band coverage says so — AND the interior-cell evidence holds.
   const ceilingPresent =
-    exV > 0 && floorPresent && ceilInteriorOk && (ceilPeakStrong || ceilCoverage >= PLANE_COVER);
+    exV > 0 && floorPresent && ceilInteriorOk && (ceilPeakStrong || topCeiling || ceilCoverage >= PLANE_COVER);
 
   // ── Ceiling height from the density-weighted floor / ceiling peaks ──
   let ceilingHeightM: number | null = null;
@@ -746,7 +786,6 @@ export function spaceMetrics(
   // surface the histogram peaks are wall / clutter mass, and the live v0.4.4
   // bug showed an open-top space reporting 3 storeys. One floor ⇒ one storey,
   // never more, until a ceiling is actually captured.
-  const floors = storeyFloors(hist, binW, minV, m);
   const rawStoreys = floors.length;
   const storyCount =
     spaceKind === 'interior' && !ceilingPresent ? Math.min(rawStoreys, 1) : rawStoreys;
@@ -826,6 +865,10 @@ export function spaceMetrics(
     } else {
       reasons.push('No clear ceiling captured yet: height and volume are unavailable until the top surface is scanned.');
       notes.push({ code: 'ceiling-missing' });
+    }
+    if (closeSurface) {
+      reasons.push('Another broad surface lies a short way above the lowest one, as with a ground floor above outside ground, or a split level. Heights start at the lowest surface. To measure from the higher one, put a clip box around the part above it.');
+      notes.push({ code: 'close-surface' });
     }
     reasons.push('Wall and plane figures are pragmatic estimates, not a certified survey.');
     notes.push({ code: 'walls-estimate' });

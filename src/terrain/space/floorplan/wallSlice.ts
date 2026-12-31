@@ -118,6 +118,10 @@ export interface WallSlice {
    * floor plane was found (a percentile anchor does not claim a floor plane).
    */
   readonly floorLevelM: number | null;
+  /** Every point inside the clip: its place in the floor plane, and its height above the band's anchor. */
+  readonly allXs: Float64Array;
+  readonly allYs: Float64Array;
+  readonly allHeights: Float64Array;
   /** Bounding box of the WALL-slice points [minX, minY, maxX, maxY]. */
   readonly bbox: readonly [number, number, number, number];
   /** Total finite points sampled (before banding) — honesty bookkeeping. */
@@ -427,6 +431,7 @@ export function wallSlice(
   const empty: WallSlice = {
     xs: EMPTY, ys: EMPTY, zs: EMPTY, count: 0,
     floorXs: EMPTY, floorYs: EMPTY, floorCount: 0,
+    allXs: EMPTY, allYs: EMPTY, allHeights: EMPTY,
     usedWallBand: false, floorBasis: 'none',
     bandLowUsedM: 0, bandHighUsedM: 0, bandBasis: 'fixed',
     floorLevelM: null,
@@ -583,6 +588,9 @@ export function wallSlice(
     floorXs: Float64Array.from(fxs),
     floorYs: Float64Array.from(fys),
     floorCount: fxs.length,
+    allXs: Float64Array.from(H1),
+    allYs: Float64Array.from(H2),
+    allHeights: Float64Array.from(V, (v) => v - anchor),
     usedWallBand,
     floorBasis,
     bandLowUsedM: bandLowUsed,

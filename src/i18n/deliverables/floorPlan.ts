@@ -77,8 +77,123 @@ const EN = {
   gapsEnd: '.',
 } as const;
 
-export type FloorPlanKey = keyof typeof EN;
-type Catalog = Readonly<Record<FloorPlanKey, string>>;
+/** The words of a plan drawn from fitted walls: each text with its five languages. */
+const FITTED = {
+  kindLines: {
+    en: 'walls fitted as straight lines',
+    es: 'muros ajustados como líneas rectas',
+    pt: 'paredes ajustadas como linhas retas',
+    fr: 'murs ajustés en lignes droites',
+    de: 'Wände als gerade Linien eingepasst',
+  },
+  orientationTurned: {
+    en: "Orientation: turned {deg}° from the scan's axes so the walls run square to the page. The arrow points along the scan's +Y axis, which is not checked against true north.",
+    es: 'Orientación: girada {deg}° respecto a los ejes del escaneo para que los muros queden a escuadra con la hoja. La flecha sigue el eje +Y del escaneo, que no se comprobó contra el norte verdadero.',
+    pt: 'Orientação: girada {deg}° em relação aos eixos da varredura para que as paredes fiquem em esquadro com a folha. A seta segue o eixo +Y da varredura, não conferido com o norte verdadeiro.',
+    fr: "Orientation : tournée de {deg}° par rapport aux axes du scan pour placer les murs d'équerre avec la feuille. La flèche suit l'axe +Y du scan, non vérifié par rapport au nord géographique.",
+    de: 'Ausrichtung: um {deg}° gegen die Achsen des Scans gedreht, damit die Wände rechtwinklig zum Blatt stehen. Der Pfeil folgt der +Y-Achse des Scans, die nicht gegen geografisch Nord geprüft ist.',
+  },
+  roomsTotal: {
+    en: 'Rooms total {area}',
+    es: 'Total de cuartos {area}',
+    pt: 'Total dos ambientes {area}',
+    fr: 'Total des pièces {area}',
+    de: 'Räume gesamt {area}',
+  },
+  roomSize: {
+    en: '{w} × {d}',
+    es: '{w} × {d}',
+    pt: '{w} × {d}',
+    fr: '{w} × {d}',
+    de: '{w} × {d}',
+  },
+  legendBoth: {
+    en: 'Wall, both faces scanned',
+    es: 'Muro, dos caras escaneadas',
+    pt: 'Parede, duas faces escaneadas',
+    fr: 'Mur, deux faces scannées',
+    de: 'Wand, beide Seiten gescannt',
+  },
+  legendOne: {
+    en: 'Wall, one face scanned',
+    es: 'Muro, una cara escaneada',
+    pt: 'Parede, uma face escaneada',
+    fr: 'Mur, une face scannée',
+    de: 'Wand, eine Seite gescannt',
+  },
+  legendWindow: {
+    en: 'Window',
+    es: 'Ventana',
+    pt: 'Janela',
+    fr: 'Fenêtre',
+    de: 'Fenster',
+  },
+  legendOpen: {
+    en: 'Open doorway or passage',
+    es: 'Vano de puerta o paso abierto',
+    pt: 'Vão de porta ou passagem aberta',
+    fr: 'Baie de porte ou passage ouvert',
+    de: 'Offene Tür oder Durchgang',
+  },
+  legendDoor: {
+    en: 'Closed door or full-height glazing',
+    es: 'Puerta cerrada o ventanal de piso',
+    pt: 'Porta fechada ou vidro até o piso',
+    fr: 'Porte fermée ou vitrage toute hauteur',
+    de: 'Geschlossene Tür oder bodentiefes Glas',
+  },
+  lineWalls: {
+    en: 'Walls fitted as straight lines to the points {low}–{high} m above the floor, over most furniture. Half of the wall points lie within {residual} mm of their line.',
+    es: 'Muros ajustados como líneas rectas a los puntos de {low} a {high} m sobre el piso, por encima de casi todo el mobiliario. La mitad de los puntos de muro está a {residual} mm o menos de su línea.',
+    pt: 'Paredes ajustadas como linhas retas aos pontos de {low} a {high} m acima do piso, por cima da maior parte dos móveis. Metade dos pontos de parede fica a até {residual} mm da sua linha.',
+    fr: 'Murs ajustés en lignes droites sur les points de {low} à {high} m au-dessus du sol, plus haut que la plupart des meubles. La moitié des points de mur se trouve à {residual} mm ou moins de sa ligne.',
+    de: 'Wände als gerade Linien in die Punkte {low} bis {high} m über dem Boden eingepasst, oberhalb der meisten Möbel. Die Hälfte der Wandpunkte liegt höchstens {residual} mm von ihrer Linie entfernt.',
+  },
+  lineOneFace: {
+    en: '{count} of {of} wall runs were scanned from one side only. They are drawn thin, behind the scanned face, and their thickness is unknown.',
+    es: '{count} de {of} tramos de muro se escanearon por un solo lado. Se dibujan delgados, detrás de la cara escaneada, y su grosor se desconoce.',
+    pt: '{count} de {of} trechos de parede foram escaneados de um só lado. São desenhados finos, atrás da face escaneada, e a espessura é desconhecida.',
+    fr: "{count} portions de mur sur {of} n'ont été scannées que d'un côté. Elles sont dessinées fines, derrière la face scannée, et leur épaisseur est inconnue.",
+    de: '{count} von {of} Wandabschnitten wurden nur von einer Seite gescannt. Sie sind dünn hinter der gescannten Seite gezeichnet, ihre Dicke ist unbekannt.',
+  },
+  lineOpenings: {
+    en: 'Openings read from the wall faces: {doors} to the floor (doors, passages or full-height glazing) and {windows} above a sill (windows). A closed door flush with its wall reads as wall.',
+    es: 'Vanos leídos en las caras de los muros: {doors} hasta el piso (puertas, pasos o ventanales) y {windows} sobre un antepecho (ventanas). Una puerta cerrada al ras del muro se lee como muro.',
+    pt: 'Aberturas lidas nas faces das paredes: {doors} até o piso (portas, passagens ou vidros de altura total) e {windows} acima de um peitoril (janelas). Uma porta fechada rente à parede é lida como parede.',
+    fr: "Ouvertures lues sur les faces des murs : {doors} jusqu'au sol (portes, passages ou vitrages toute hauteur) et {windows} au-dessus d'une allège (fenêtres). Une porte fermée au nu du mur est lue comme un mur.",
+    de: 'Öffnungen aus den Wandflächen gelesen: {doors} bis zum Boden (Türen, Durchgänge oder bodentiefes Glas) und {windows} über einer Brüstung (Fenster). Eine geschlossene, wandbündige Tür wird als Wand gelesen.',
+  },
+  lineNoRooms: {
+    en: 'No room is closed on all sides by scanned walls, so the sheet gives no room areas.',
+    es: 'Ningún cuarto queda cerrado por muros escaneados en todos sus lados, así que la hoja no da áreas de cuartos.',
+    pt: 'Nenhum ambiente está fechado por paredes escaneadas em todos os lados, por isso a folha não traz áreas de ambientes.',
+    fr: "Aucune pièce n'est fermée de tous côtés par des murs scannés ; la feuille ne donne donc pas de surfaces de pièces.",
+    de: 'Kein Raum ist auf allen Seiten von gescannten Wänden umschlossen, daher nennt das Blatt keine Raumflächen.',
+  },
+  lineFloor: {
+    en: 'The floor of this plan lies {above} m above the lowest surface in the scan.',
+    es: 'El piso de este plano está {above} m por encima de la superficie más baja del escaneo.',
+    pt: 'O piso desta planta fica {above} m acima da superfície mais baixa da varredura.',
+    fr: 'Le sol de ce plan se trouve {above} m au-dessus de la surface la plus basse du scan.',
+    de: 'Der Boden dieses Plans liegt {above} m über der tiefsten Fläche im Scan.',
+  },
+  lineSchedule: {
+    en: 'Rooms, measured between the wall faces: {list}.',
+    es: 'Cuartos, medidos entre las caras de los muros: {list}.',
+    pt: 'Ambientes, medidos entre as faces das paredes: {list}.',
+    fr: 'Pièces, mesurées entre les faces des murs : {list}.',
+    de: 'Räume, zwischen den Wandflächen gemessen: {list}.',
+  },
+} as const satisfies Readonly<Record<string, Readonly<Record<ExportLanguage, string>>>>;
+
+type FittedKey = keyof typeof FITTED;
+
+function fitted(language: ExportLanguage): Readonly<Record<FittedKey, string>> {
+  return Object.fromEntries(Object.entries(FITTED).map(([key, text]) => [key, text[language]])) as Record<FittedKey, string>;
+}
+
+export type FloorPlanKey = keyof typeof EN | FittedKey;
+type Catalog = Readonly<Record<keyof typeof EN, string>>;
 
 const ES: Catalog = {
   defaultTitle: 'Vista previa del plano',
@@ -340,4 +455,10 @@ const DE: Catalog = {
   gapsEnd: '.',
 };
 
-export const FLOOR_PLAN_TEXT: Readonly<Record<ExportLanguage, Catalog>> = { en: EN, es: ES, pt: PT, fr: FR, de: DE };
+export const FLOOR_PLAN_TEXT: Readonly<Record<ExportLanguage, Readonly<Record<FloorPlanKey, string>>>> = {
+  en: { ...EN, ...fitted('en') },
+  es: { ...ES, ...fitted('es') },
+  pt: { ...PT, ...fitted('pt') },
+  fr: { ...FR, ...fitted('fr') },
+  de: { ...DE, ...fitted('de') },
+};

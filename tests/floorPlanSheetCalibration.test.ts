@@ -54,7 +54,7 @@ function lRoom(): Float32Array {
 }
 
 describe('sheet floor area — floor-fill region, never the bbox', () => {
-  const model = extractFloorPlan(lRoom(), { upAxis: 'z' });
+  const model = extractFloorPlan(lRoom(), { upAxis: 'z', fittedWalls: false });
   const svg = floorPlanSvg(model, { title: 'L', unitSystem: 'metric' });
 
   it('prints the floor area on the dims line, from the floor mask', () => {
@@ -78,7 +78,7 @@ describe('sheet floor area — floor-fill region, never the bbox', () => {
 });
 
 describe('wall poché — rendered thickness rounds up to the 0.10 m minimum', () => {
-  const model = extractFloorPlan(rectRoom(), { upAxis: 'z' });
+  const model = extractFloorPlan(rectRoom(), { upAxis: 'z', fittedWalls: false });
   const svg = floorPlanSvg(model, { title: 'rect', unitSystem: 'metric' });
 
   it('the traced wall strip is the toy-like cell floor (~5 cm) on this scan', () => {
@@ -110,7 +110,7 @@ describe('wall poché — rendered thickness rounds up to the 0.10 m minimum', (
 });
 
 describe('dimension lines — architectural overall W × D with extension ticks', () => {
-  const model = extractFloorPlan(rectRoom(), { upAxis: 'z' });
+  const model = extractFloorPlan(rectRoom(), { upAxis: 'z', fittedWalls: false });
   const svg = floorPlanSvg(model, { title: 'rect', unitSystem: 'metric' });
 
   it('draws the dimension group with extension lines and 45° ticks', () => {
@@ -128,7 +128,7 @@ describe('dimension lines — architectural overall W × D with extension ticks'
   });
 
   it('draws no dimension lines on the honest empty sheet', () => {
-    const empty = extractFloorPlan(Float32Array.from([0, 0, 0, 1, 1, 1]), { upAxis: 'z' });
+    const empty = extractFloorPlan(Float32Array.from([0, 0, 0, 1, 1, 1]), { upAxis: 'z', fittedWalls: false });
     const svg2 = floorPlanSvg(empty, { title: 'Empty' });
     expect(svg2).not.toContain('class="plan-dims"');
     expect(svg2).not.toContain('Floor area');

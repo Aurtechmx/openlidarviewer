@@ -513,6 +513,7 @@ export function noteText(n: SpaceNote, w: ReportWords): string {
           measured: w.i0(n.measured), scaled: w.i0(n.scaled), loaded: w.i0(n.loaded),
         });
     case 'multiple-levels': return w.t('noteMultipleLevels');
+    case 'close-surface': return w.t('noteCloseSurface');
     case 'ceiling-approximate': return w.t('noteCeilingApproximate');
     case 'ceiling-missing': return w.t('noteCeilingMissing');
     case 'walls-estimate': return w.t('noteWallsEstimate');
