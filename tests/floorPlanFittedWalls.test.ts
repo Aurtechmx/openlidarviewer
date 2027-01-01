@@ -6,6 +6,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { extractFloorPlan, type FloorPlanModel } from '../src/terrain/space/floorplan/extractFloorPlan';
+import { floorPlanConfidence } from '../src/terrain/space/floorplan/floorPlanConfidence';
 import { floorPlanSvg } from '../src/terrain/space/floorplan/floorPlanSvg';
 
 const TURN = (20 * Math.PI) / 180;
@@ -47,6 +48,12 @@ const plan = (opts?: Parameters<typeof building>[0]): FloorPlanModel => extractF
 const sizes = (m: FloorPlanModel): number[][] => m.rooms.map((r) => [...(r.sizeM ?? [])]);
 
 describe('a floor plan drawn from fitted walls', () => {
+  it('is not rated, because the wall evidence is not measured', () => {
+    const m = plan();
+    expect(m.openings).toBeDefined();
+    expect(floorPlanConfidence(m)).toMatchObject({ band: 'unrated', weakWallPct: null });
+  });
+
   it.each([{}, { head: true }, { head: true, furniture: true }, { head: true, ground: true }, { head: true, upstairs: true }])('measures both rooms between their wall faces: %o', (opts) => {
     const m = plan(opts);
     expect(Math.abs((m.turnedRad ?? 0) * (180 / Math.PI) - 20)).toBeLessThan(0.1);

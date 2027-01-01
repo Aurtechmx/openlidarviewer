@@ -62,6 +62,11 @@ describe('floorPlanConfidence', () => {
     expect(c.band).toBe('low');
   });
 
+  it('leaves a plan whose wall evidence was not measured unrated', () => {
+    const c = floorPlanConfidence({ ...model({ observed: [] }), wallRings: [[], []] } as FloorPlanModel);
+    expect([c.band, c.bandLabel, c.weakWallPct, c.walls]).toEqual(['unrated', 'Unrated', null, 2]);
+  });
+
   it('exposes a title-case band label', () => {
     expect(floorPlanConfidence(model({ observed: [STRONG] })).bandLabel).toBe('Good');
   });

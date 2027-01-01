@@ -177,6 +177,7 @@ export interface FloorPlanModel {
   readonly wallGraphNodeCount: number;
   readonly wallGraphEdgeCount: number;
   /**
+   * Empty on a plan drawn from fitted walls, where it is not measured.
    * Per-ring OBSERVED fraction, aligned 1:1 with {@link wallRings}: how much
    * of each ring's outline is backed by raw (pre-close) wall returns, sampled
    * against the density-thresholded mask BEFORE morphological closing. Rings

@@ -271,7 +271,7 @@ export function planFromLines(
 
   return {
     wallRings,
-    wallRingObservedFrac: wallRings.map(() => 1),
+    wallRingObservedFrac: [],
     floorRings: found.map((room) => room.ring),
     contentRings: [],
     contentsCount: 0,
