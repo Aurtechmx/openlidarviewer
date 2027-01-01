@@ -116,7 +116,7 @@ describe('the Extra Bytes section', () => {
     expect(text(t)).toContain('Not shown: the scan of this point is closed.');
   });
 
-  it('keeps the rows when the card is repainted', async () => {
+  it('keeps the rows when the same frame is sent again', async () => {
     const t = tool();
     const p = pending();
     t.showPoint(info(1), at, false, p.request);

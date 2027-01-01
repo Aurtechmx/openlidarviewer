@@ -4,6 +4,7 @@ import { geomFixtures, dropBytes } from './geomFixtures';
 import { firePaletteAction, openToolPage } from './helpers';
 import { isBenignPageError } from './pageErrors';
 import { noteRow, placeNote, savedNotes } from './placeNote';
+import { skipPointDraws } from './largeLas';
 import { openReducedLas } from './reducedLas';
 import { openReviewPackage } from '../../src/review/openPackage';
 
@@ -40,7 +41,8 @@ async function sendAndOpen(page: Page, browser: Browser, options: BrowserContext
   await dialog.getByRole('button', { name: 'Create package' }).click();
 
   const preview = page.locator('.olv-review-panel');
-  await expect(preview).toContainText('Preview of', { timeout: 60_000 });
+  const refused = page.locator('.olv-lasso-toast', { hasText: 'The review package could not be made' });
+  await expect(preview.or(refused)).toContainText('Preview of', { timeout: 60_000 });
   await expect(preview).toContainText('Findings (1)');
   const download = page.waitForEvent('download');
   await preview.getByRole('button', { name: /^Download/ }).click();
@@ -51,6 +53,7 @@ async function sendAndOpen(page: Page, browser: Browser, options: BrowserContext
   const context = await browser.newContext(options);
   const fresh = await context.newPage();
   watch(fresh);
+  if (openScan !== openLayer) await skipPointDraws(fresh);
   await fresh.goto(url);
   await expect(fresh.locator('.olv-empty-title')).toBeVisible();
   await dropBytes(fresh, bytes, file.suggestedFilename());
@@ -80,6 +83,8 @@ test('a large LAS with a long file name, streamed from disk, is packaged with th
   const { baseURL, storageState, viewport } = info.project.use;
   await sendAndOpen(page, browser, { baseURL, storageState, viewport }, '/?test=1', async (p) => {
     // The page is told it has almost no device memory, so the file takes the route of a large one.
+    // The picture of this package is not read here; the other tests draw theirs.
+    await skipPointDraws(p);
     await openReducedLas(p, 120_000, 0.001, 'harbour-survey-2026-block-07-tile-0394-0399-classified.las');
     const hasOpfs = await p.evaluate(() => navigator.storage?.getDirectory?.().then(() => true, () => false) ?? false);
     test.skip(!hasOpfs, 'this browser gives the page no private file storage for the stream index');

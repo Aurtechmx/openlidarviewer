@@ -203,3 +203,18 @@ test.describe('state strip', () => {
     await expect(processing).toHaveText('');
   });
 });
+
+test('a press on a strip item opens its page when its text changes before the release', { tag: '@desktop-only' }, async ({ page }) => {
+  await suppressOnboardingTour(page);
+  await page.goto('/?test=1');
+  await dropTerrainAccessUtmLas(page);
+  const text = item(page, 'review').locator('.olv-ss-text').first();
+  await expect(text).toBeVisible({ timeout: 30_000 });
+  await showWorkspaceMode(page, 'data');
+  const box = (await text.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await text.evaluate((t) => t.replaceWith(t.cloneNode(true)));
+  await page.mouse.up();
+  await expect(page.locator('.olv-ws-tab[data-mode="analyse"]')).toHaveClass(/is-active/);
+});

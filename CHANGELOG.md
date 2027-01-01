@@ -186,6 +186,7 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - A click on a row of the measurement, annotation, Results or scan list is kept when the list changes during the click. A name being typed or selected, and an edit of a profile's corridor width, percentile or sample count, are kept when the list is redrawn.
 - Keyboard focus stays on the measurement buttons, the scan rows and the choices in the Export tab and Batch convert when they are redrawn.
 - A click on a profile's chart opens the profile when the chart is drawn again before the mouse button is released.
+- A click in the Inspect card, on a row of the Data tab or on the scan state strip is kept when the text there changes before the mouse button is released. In v0.7.2 a click on Photometric witness about two seconds after a scan opened could do nothing, and in Safari so could a click on Classes.
 - Dragging the corner of a profile chart to resize it also opened the Profile Workbench. It resizes the chart only.
 - A press on a button of the Export tab is kept when the panel is redrawn. A press on LAS 1.2 could leave LAS 1.4 selected.
 - The Photometric witness section of the Inspect card stays open when another point is picked.

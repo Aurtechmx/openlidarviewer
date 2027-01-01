@@ -59,6 +59,9 @@
 /* The item itself must not shrink or be capped either, or its uncut text paints over
    Turn off beside it. Two classes outrank the phone rule `.olv-ss-item { max-width: 100% }`. */
 .olv-state-strip .olv-ss-clip { flex-shrink: 0; max-width: none; }
+/* A running task changes its text every second. A press lands on the item, so its click is kept.
+   The coordinate system keeps its own: its full name is a tip on the text. */
+.olv-ss-item:not(.olv-ss-crs) > * { pointer-events: none; }
 .olv-ss-glyph { flex: none; }
 .olv-ss-wait { flex: none; font-variant-numeric: tabular-nums; }
 /* The elapsed time stays out of the button's text (stateStrip.ts). */

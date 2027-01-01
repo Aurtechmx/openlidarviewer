@@ -212,6 +212,7 @@ These are the faults of v0.7.2 most likely to have affected a result or lost wor
 - An edit of a profile's corridor width, percentile or sample count is kept when the list is redrawn.
 - One colour outside 0 to 255 in a CSV, TXT, XYZ or PTS file does not change how the other colours are read. In v0.7.2 colours from 0 to 1 turned almost black.
 - Clear recovery data reports a failure when the browser's database does not open. v0.7.2 reported success and left the work there.
+- A click on Photometric witness in the Inspect card, or on Classes in the Data tab, is kept when the card or the tab is drawn again before the mouse button is released. In v0.7.2 it could do nothing in the first seconds after a scan opened.
 - A click on a profile's chart opens the profile when the chart is drawn again before the mouse button is released, and dragging the corner of the chart resizes it without opening the workbench.
 - The traced floor plan of a round room, or of a room turned away from the scan's axes, keeps more of its walls. v0.7.2 could lose most of them and give too small an overall size.
 - Batch conversion works on a page served over plain HTTP, and its file list is locked while a conversion runs.
