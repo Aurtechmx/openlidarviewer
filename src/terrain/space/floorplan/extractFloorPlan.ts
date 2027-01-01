@@ -252,6 +252,7 @@ export type FloorPlanNote =
   | { readonly code: 'line-angled'; readonly count: number }
   | { readonly code: 'line-rest'; readonly pct: number }
   | { readonly code: 'line-no-rooms' }
+  | { readonly code: 'line-coverage'; readonly pct: number }
   | { readonly code: 'line-floor'; readonly above: number }
   | { readonly code: 'openings' }
   | { readonly code: 'band-none' }
@@ -262,6 +263,7 @@ export type FloorPlanNote =
   | { readonly code: 'snap-forced' }
   | { readonly code: 'snap-axes' }
   | { readonly code: 'snap-none' }
+  | { readonly code: 'snap-lost' }
   | { readonly code: 'echo'; readonly thickness: number; readonly removed: number }
   | { readonly code: 'demoted'; readonly count: number }
   | { readonly code: 'contents'; readonly found: number; readonly drawn: number }
@@ -718,7 +720,7 @@ export function extractFloorPlan(
   //       then regularize (jog merge / spur kill / sliver filter) ──
   const unsnapped = vectorise(wallGrid, null);
   const snap = resolveSnapAxes(unsnapped, params.snapMode ?? SNAP_MODE);
-  const axes = snap.axes;
+  let axes = snap.axes;
 
   // ── 4.2. Wall graph + re-extrusion (wallGraph.ts, the v0.4.6 hardening):
   //         junctions/endpoints of the pruned skeleton become NODES, the
@@ -746,11 +748,13 @@ export function extractFloorPlan(
   // The traced outline that keeps the most of the mask is then drawn as it is.
   let kept = keptShare(wallGrid, wallRingsRaw);
   if (kept < MIN_KEPT_SHARE) {
-    for (const rings of [vectorise(wallGrid, axes?.thetaRad ?? null, true), unsnapped]) {
+    const snappedAxes = axes;
+    for (const [rings, to] of [[vectorise(wallGrid, axes?.thetaRad ?? null, true), snappedAxes], [unsnapped, null]] as const) {
       const share = keptShare(wallGrid, rings);
       if (share <= kept) continue;
       kept = share;
       wallRingsRaw = rings;
+      axes = to;
       planGrid = wallGrid;
       fromWallGraph = false;
     }
@@ -872,8 +876,12 @@ export function extractFloorPlan(
       `${slice.clippedCount.toLocaleString('en-US')} stray return(s) outside the dense footprint were excluded as outliers.`,
     );
   }
+  // Axes were found, and the outline along them lost walls.
+  const unsnappedKept = snap.axes !== null && axes === null;
   let snapReason: string;
-  if (snap.mode === 'off') {
+  if (unsnappedKept) {
+    snapReason = 'Wall directions left as traced: walls went missing when the outline was squared.';
+  } else if (snap.mode === 'off') {
     snapReason = 'Axis snapping disabled (SNAP_MODE off): wall directions left exactly as traced.';
   } else if (snap.forced && axes) {
     snapReason = 'Wall directions forced onto the strongest axis pair (SNAP_MODE strong): the automatic bimodal checks did not pass, so right angles may be assumed where the scan shows none.';
@@ -883,7 +891,7 @@ export function extractFloorPlan(
     snapReason = 'Wall directions left as traced: no two dominant perpendicular directions found, so no right angles were assumed.';
   }
   reasons.push(snapReason);
-  notes.push({ code: snap.mode === 'off' ? 'snap-off' : snap.forced && axes ? 'snap-forced' : axes ? 'snap-axes' : 'snap-none' });
+  notes.push({ code: unsnappedKept ? 'snap-lost' : snap.mode === 'off' ? 'snap-off' : snap.forced && axes ? 'snap-forced' : axes ? 'snap-axes' : 'snap-none' });
   if (thicknessNormalized) {
     notes.push({ code: 'echo', thickness: norm.medianThicknessM, removed: removedM2 });
     reasons.push(

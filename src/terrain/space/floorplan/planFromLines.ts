@@ -6,7 +6,7 @@
  * to the page. `turnedRad` says how far that is from the scan's axes.
  */
 
-import { floorCandidates, planLines, surfaceNearZero, type AngledWall, type PlanLines, type PlanWall } from './planLines';
+import { FLOOR_STEP_M, floorCandidates, planLines, surfaceNearZero, type AngledWall, type PlanLines, type PlanWall } from './planLines';
 import { detectRooms, type RoomRegion } from './roomDetect';
 import type { OccupancyGrid } from './occupancyGrid';
 import type { Ring } from './vectorize';
@@ -17,10 +17,20 @@ import type { FloorPlanModel, FloorPlanNote } from './extractFloorPlan';
 const MIN_EXPLAINED = 0.6;
 /** A higher surface that carries rooms of about the same area is their floor: the lower one is ground beneath it. */
 const SAME_ROOMS = 0.9;
+/** Rooms that hold less than this share of the scanned floor get a note about the rest. */
+const FULL_COVER = 0.9;
 const MIN_WALLS = 4;
 const MIN_WALL_LENGTH_M = 8;
 const FLOOR_BAND_M = 0.15;
+const FLOOR_BIN_M = 0.05;
+const FLOOR_CELL_M = 0.2;
+/** A room's outline runs up to this far inside its wall faces. */
+const OUTLINE_IN_M = 0.04;
+/** With fewer floor returns than this the floor was hardly scanned, and the cells stay small. */
+const MIN_SPREAD_POINTS = 2000;
 const ROOM_CELL_M = 0.025;
+/** A larger building gets coarser room cells, so its grid stays within this many. */
+const MAX_ROOM_CELLS = 9e6;
 const MIN_ROOM_M2 = 1.5;
 /** Share of a room's area that must hold floor returns. */
 const MIN_ROOM_FLOOR = 0.4;
@@ -31,8 +41,9 @@ const JOG_GAP_M = 0.5;
 const AT_FACE_M = 0.1;
 /** A room with a side stepping further than this across has no one width or depth. */
 const OUT_OF_SQUARE_M = 0.1;
-/** A room is a rectangle when it fills this much of its box. */
+/** A room is a rectangle when it fills this much of its box, and misses at most this many cells along its sides. */
 const RECTANGLE_FILL = 0.96;
+const RECTANGLE_CELLS = 1.5;
 
 interface WallStep {
   readonly axis: 0 | 1;
@@ -40,18 +51,22 @@ interface WallStep {
   readonly to: number;
   readonly low: number;
   readonly high: number;
-  readonly shiftM: number;
+  /** How far the lower and the upper face move at the step. */
+  readonly shiftM: readonly [number, number];
+  /** The two runs leave a gap between them. */
+  readonly gap: boolean;
 }
 
-/** A wall slightly out of square is a stair of runs. Each step, as a strip that closes its gap for the rooms. */
-function wallSteps(walls: readonly PlanWall[]): WallStep[] {
+/** A wall slightly out of square is a stair of runs. Each step, as a strip across both runs. */
+function wallSteps(walls: readonly PlanWall[], cellM = ROOM_CELL_M): WallStep[] {
   return walls.flatMap((a) => walls.flatMap((b) => {
     if (a === b || a.axis !== b.axis || Math.abs(b.from - a.to) > JOG_GAP_M) return [];
     const across = Math.max(a.low, b.low) - Math.min(a.high, b.high);
-    if (across <= 0 || across > JOG_M) return [];
+    const shiftM = [Math.abs(a.low - b.low), Math.abs(a.high - b.high)] as const;
+    if (across > JOG_M || (across <= 0 && Math.max(...shiftM) > JOG_M)) return [];
     return [{
-      axis: a.axis, from: Math.min(a.to, b.from) - ROOM_CELL_M, to: Math.max(a.to, b.from) + ROOM_CELL_M,
-      low: Math.min(a.low, b.low), high: Math.max(a.high, b.high), shiftM: Math.abs(a.low - b.low),
+      axis: a.axis, from: Math.min(a.to, b.from) - cellM, to: Math.max(a.to, b.from) + cellM,
+      low: Math.min(a.low, b.low), high: Math.max(a.high, b.high), shiftM, gap: across > 0,
     }];
   }));
 }
@@ -64,7 +79,8 @@ function outOfSquare(steps: readonly WallStep[], [x0, x1, y0, y1]: readonly numb
     const [a0, a1, c0, c1] = w.axis === 0 ? [x0, x1, y0, y1] : [y0, y1, x0, x1];
     const mid = (w.low + w.high) / 2;
     if (w.to < a0 || w.from > a1 || mid < c0 - near || mid > c1 + near) continue;
-    sides[2 * w.axis + (mid > (c0 + c1) / 2 ? 1 : 0)] += w.shiftM;
+    const upper = mid > (c0 + c1) / 2;
+    sides[2 * w.axis + (upper ? 1 : 0)] += w.shiftM[upper ? 0 : 1];
   }
   return sides.some((shift) => shift > OUT_OF_SQUARE_M);
 }
@@ -75,33 +91,37 @@ const rectangle = (w: { axis: 0 | 1; from: number; to: number; low: number; high
     : [[w.low, w.from], [w.high, w.from], [w.high, w.to], [w.low, w.to]];
 
 function wallGrid({ walls, angled }: PlanLines, bbox: readonly [number, number, number, number]): OccupancyGrid {
-  const margin = 3 * ROOM_CELL_M;
+  const cell = Math.max(ROOM_CELL_M, Math.sqrt(((bbox[2] - bbox[0]) * (bbox[3] - bbox[1])) / MAX_ROOM_CELLS));
+  const margin = 3 * cell;
   const originX = bbox[0] - margin;
   const originY = bbox[1] - margin;
-  const cols = Math.ceil((bbox[2] - originX + margin) / ROOM_CELL_M);
-  const rows = Math.ceil((bbox[3] - originY + margin) / ROOM_CELL_M);
+  const cols = Math.ceil((bbox[2] - originX + margin) / cell);
+  const rows = Math.ceil((bbox[3] - originY + margin) / cell);
   const mask = new Uint8Array(cols * rows);
-  for (const w of [...walls, ...wallSteps(walls)]) {
+  for (const w of [...walls, ...wallSteps(walls, cell).filter((s) => s.gap)]) {
     const [[x0, y0], , [x1, y1]] = rectangle(w);
-    const c0 = Math.floor((x0 - originX) / ROOM_CELL_M);
-    const c1 = Math.max(c0 + 1, Math.ceil((x1 - originX) / ROOM_CELL_M));
-    const r0 = Math.floor((y0 - originY) / ROOM_CELL_M);
-    const r1 = Math.max(r0 + 1, Math.ceil((y1 - originY) / ROOM_CELL_M));
+    const c0 = Math.floor((x0 - originX) / cell);
+    const c1 = Math.max(c0 + 1, Math.ceil((x1 - originX) / cell));
+    const r0 = Math.floor((y0 - originY) / cell);
+    const r1 = Math.max(r0 + 1, Math.ceil((y1 - originY) / cell));
     for (let r = r0; r < r1; r++) mask.fill(1, r * cols + c0, r * cols + c1);
   }
-  // Along and across each angled strip in half cells, so no cell under it is missed.
-  for (const { ring: [a, b, , d] } of angled) {
-    const steps = (p: readonly [number, number]): number => Math.ceil((2 * Math.hypot(p[0] - a[0], p[1] - a[1])) / ROOM_CELL_M);
-    const n = steps(b); const m = steps(d);
-    for (let i = 0; i <= n; i++) for (let j = 0; j <= m; j++) {
-      const x = a[0] + ((b[0] - a[0]) * i) / n + ((d[0] - a[0]) * j) / m;
-      const y = a[1] + ((b[1] - a[1]) * i) / n + ((d[1] - a[1]) * j) / m;
-      const col = Math.floor((x - originX) / ROOM_CELL_M);
-      const row = Math.floor((y - originY) / ROOM_CELL_M);
-      if (col >= 0 && col < cols && row >= 0 && row < rows) mask[row * cols + col] = 1;
+  const mark = (x: number, y: number): void => {
+    const col = Math.floor((x - originX) / cell);
+    const row = Math.floor((y - originY) / cell);
+    if (col >= 0 && col < cols && row >= 0 && row < rows) mask[row * cols + col] = 1;
+  };
+  // Each convex angled strip in fans of half cells from its first corner, so no cell under it is missed.
+  for (const { ring: [a, ...rest] } of angled) for (let k = 1; k < rest.length; k++) {
+    const [b, d] = [rest[k - 1], rest[k]];
+    const n = Math.max(1, Math.ceil((2 * Math.hypot(d[0] - b[0], d[1] - b[1])) / cell));
+    for (let i = 0; i <= n; i++) {
+      const x = b[0] + ((d[0] - b[0]) * i) / n; const y = b[1] + ((d[1] - b[1]) * i) / n;
+      const m = Math.max(1, Math.ceil((2 * Math.hypot(x - a[0], y - a[1])) / cell));
+      for (let j = 0; j <= m; j++) mark(a[0] + ((x - a[0]) * j) / m, a[1] + ((y - a[1]) * j) / m);
     }
   }
-  return { mask, cols, rows, cellX: ROOM_CELL_M, cellY: ROOM_CELL_M, originX, originY, threshold: 1 };
+  return { mask, cols, rows, cellX: cell, cellY: cell, originX, originY, threshold: 1 };
 }
 
 const inside = (x: number, y: number, ring: Ring): boolean => {
@@ -114,35 +134,63 @@ const inside = (x: number, y: number, ring: Ring): boolean => {
   return odd;
 };
 
-/** Rooms with a scanned floor. A closed outline round an unscanned space is left out. */
-function scannedRooms(lines: PlanLines, grid: OccupancyGrid, fx: Float64Array, fy: Float64Array): RoomRegion[] {
-  const CELL = 0.2;
-  const cells = new Map<string, readonly [number, number]>();
-  for (let i = 0; i < fx.length; i++) {
-    const c = Math.floor(fx[i] / CELL);
-    const r = Math.floor(fy[i] / CELL);
-    cells.set(`${c},${r}`, [(c + 0.5) * CELL, (r + 0.5) * CELL]);
+/** Returns near the main floor, in plan metres, with their height above it. */
+interface FloorPoints { readonly x: Float64Array; readonly y: Float64Array; readonly h: Float64Array }
+
+/** The rooms of a plan, and the share of the scanned floor they hold. */
+interface ScannedRooms { readonly rooms: readonly RoomRegion[]; readonly floorShare: number }
+
+/** Rooms with a scanned floor, each at its own height. A closed outline round an unscanned space is left out. */
+function scannedRooms(lines: PlanLines, grid: OccupancyGrid, near: FloorPoints): ScannedRooms {
+  // The sample is spread thin over a very large floor, so its cells are larger.
+  const spread = Math.sqrt((3 * grid.cols * grid.rows * grid.cellX * grid.cellY) / near.x.length);
+  const CELL = near.x.length >= MIN_SPREAD_POINTS ? Math.max(FLOOR_CELL_M, spread) : FLOOR_CELL_M;
+  const BINS = Math.round((2 * FLOOR_STEP_M) / FLOOR_BIN_M);
+  const BAND = Math.round((2 * FLOOR_BAND_M) / FLOOR_BIN_M);
+  // One bit per height bin that holds a return in the cell.
+  const cells = new Map<string, { x: number; y: number; bins: number }>();
+  for (let i = 0; i < near.x.length; i++) {
+    const c = Math.floor(near.x[i] / CELL);
+    const r = Math.floor(near.y[i] / CELL);
+    const bin = Math.min(BINS - 1, Math.max(0, Math.floor((near.h[i] + FLOOR_STEP_M) / FLOOR_BIN_M)));
+    const cell = cells.get(`${c},${r}`);
+    if (cell) cell.bins |= 1 << bin;
+    else cells.set(`${c},${r}`, { x: (c + 0.5) * CELL, y: (r + 0.5) * CELL, bins: 1 << bin });
   }
   const floor = [...cells.values()];
+  /** The most cells of a room that hold returns within one floor's thickness. */
+  const floorCells = (ring: Ring): number => {
+    const own = floor.filter((c) => inside(c.x, c.y, ring));
+    return Array.from({ length: BINS - BAND + 1 }, (_, b) => ((1 << BAND) - 1) << b)
+      .reduce((most, band) => Math.max(most, own.filter((c) => (c.bins & band) !== 0).length), 0);
+  };
+  const atFace = Math.max(AT_FACE_M, 2.5 * grid.cellX);
   const faces = (axis: 0 | 1): number[] => lines.walls.filter((w) => w.axis === axis).flatMap((w) => [w.low, w.high]);
   const across = [faces(1), faces(0)];
   /** The nearest wall face, or NaN when none is at the side: the room then gets no width and depth. */
   const toFace = (v: number, set: readonly number[]): number => {
     const face = set.reduce((best, f) => (Math.abs(f - v) < Math.abs(best - v) ? f : best), Infinity);
-    return Math.abs(face - v) <= AT_FACE_M ? face : Number.NaN;
+    return Math.abs(face - v) <= atFace ? face : Number.NaN;
   };
   const steps = wallSteps(lines.walls);
-  return detectRooms(grid, [], null, { minRoomAreaM2: MIN_ROOM_M2 }).rooms.flatMap((room) => {
-    const seen = floor.filter(([x, y]) => inside(x, y, room.ring)).length * CELL * CELL;
-    if (seen < MIN_ROOM_FLOOR * room.areaM2) return [];
+  const rooms = detectRooms(grid, [], null, { minRoomAreaM2: MIN_ROOM_M2, maxRooms: Infinity }).rooms.flatMap((room) => {
+    if (floorCells(room.ring) * CELL * CELL < MIN_ROOM_FLOOR * room.areaM2) return [];
     const xs = room.ring.map((p) => p[0]);
     const ys = room.ring.map((p) => p[1]);
     const box = [toFace(Math.min(...xs), across[0]), toFace(Math.max(...xs), across[0]), toFace(Math.min(...ys), across[1]), toFace(Math.max(...ys), across[1])];
     const w = box[1] - box[0];
     const d = box[3] - box[2];
-    const square = room.areaM2 >= RECTANGLE_FILL * w * d && !outOfSquare(steps, box);
+    const missing = w * d - room.areaM2;
+    const square = missing <= Math.min((1 - RECTANGLE_FILL) * w * d, RECTANGLE_CELLS * grid.cellX * 2 * (w + d)) && !outOfSquare(steps, box);
     return [square ? { ...room, areaM2: w * d, sizeM: [w, d] as const } : room];
   });
+  // A cell that holds the foot of a wall belongs to the room beside it. Its centre lies up to this far outside.
+  const beside = CELL / 2 + OUTLINE_IN_M;
+  const shifts = [0, -beside, beside];
+  const inRoom = (x: number, y: number): boolean => rooms.some(({ ring }) => shifts.some((dx) => shifts.some((dy) => inside(x + dx, y + dy, ring))));
+  const low = Math.round((FLOOR_STEP_M - FLOOR_BAND_M) / FLOOR_BIN_M);
+  const onFloor = floor.filter((c) => (c.bins & (((1 << BAND) - 1) << low)) !== 0);
+  return { rooms, floorShare: onFloor.length > 0 ? onFloor.filter((c) => inRoom(c.x, c.y)).length / onFloor.length : 1 };
 }
 
 /**
@@ -169,6 +217,7 @@ interface Candidate {
   readonly fx: Float64Array;
   readonly fy: Float64Array;
   readonly found: readonly RoomRegion[];
+  readonly floorShare: number;
   /** Share of the wall points held, times the scanned room area. */
   readonly score: number;
 }
@@ -188,13 +237,19 @@ function candidateAt(slice: WallSlice, floorM: number): Candidate | null {
   const bbox = [x0, y0, x1, y1] as const;
   const c = Math.cos(lines.thetaRad);
   const s = Math.sin(lines.thetaRad);
-  const onFloor: number[] = [];
-  slice.allHeights.forEach((h, i) => { if (Math.abs(h - floorM) <= FLOOR_BAND_M) onFloor.push(i); });
-  const fx = Float64Array.from(onFloor, (i) => c * slice.allXs[i] + s * slice.allYs[i]);
-  const fy = Float64Array.from(onFloor, (i) => -s * slice.allXs[i] + c * slice.allYs[i]);
-  const found = scannedRooms(lines, wallGrid(lines, bbox), fx, fy);
+  const low: number[] = [];
+  slice.allHeights.forEach((h, i) => { if (Math.abs(h - floorM) <= FLOOR_STEP_M) low.push(i); });
+  const near: FloorPoints = {
+    x: Float64Array.from(low, (i) => c * slice.allXs[i] + s * slice.allYs[i]),
+    y: Float64Array.from(low, (i) => -s * slice.allXs[i] + c * slice.allYs[i]),
+    h: Float64Array.from(low, (i) => slice.allHeights[i] - floorM),
+  };
+  const onFloor = (_: number, i: number): boolean => Math.abs(near.h[i]) <= FLOOR_BAND_M;
+  const fx = near.x.filter(onFloor);
+  const fy = near.y.filter(onFloor);
+  const { rooms: found, floorShare } = scannedRooms(lines, wallGrid(lines, bbox), near);
   const roomsM2 = found.reduce((sum, room) => sum + room.areaM2, 0);
-  return { lines, floorM, wallRings, bbox, fx, fy, found, score: lines.explained * (1 + roomsM2) };
+  return { lines, floorM, wallRings, bbox, fx, fy, found, floorShare, score: lines.explained * (1 + roomsM2) };
 }
 
 /** The plan, or null when straight walls in two directions do not describe the scan. */
@@ -206,12 +261,12 @@ export function planFromLines(
   let best: Candidate | null = null;
   const ground = slice.floorBasis === 'histogram' ? 0 : surfaceNearZero(slice.allHeights);
   if (ground === null) return null;
-  for (const at of floorCandidates(slice.allHeights).map((h) => h + ground)) {
+  for (const at of floorCandidates(slice.allHeights.map((h) => h - ground)).map((h) => h + ground)) {
     const tried = candidateAt(slice, at);
     if (tried && (!best || (tried.found.length > 0 && tried.score > SAME_ROOMS * best.score))) best = tried;
   }
   if (!best) return null;
-  const { lines, floorM, wallRings, bbox, fx, fy, found } = best;
+  const { lines, floorM, wallRings, bbox, fx, fy, found, floorShare } = best;
   const both = lines.walls.filter((w) => w.bothFaces).map((w) => w.high - w.low).sort((a, b) => a - b);
   const runs = lines.walls.length + lines.angled.length;
   const oneFace = [...lines.walls, ...lines.angled].filter((w) => !w.bothFaces).length;
@@ -259,6 +314,13 @@ export function planFromLines(
     say(
       'No room is closed on all sides by scanned walls, so the sheet gives no room areas.',
       { code: 'line-no-rooms' },
+    );
+  }
+  if (found.length > 0 && floorShare < FULL_COVER) {
+    const pct = Math.round(100 * floorShare);
+    say(
+      `The listed rooms hold about ${pct}% of the scanned floor. The rest lies outside or in spaces that scanned walls do not close.`,
+      { code: 'line-coverage', pct },
     );
   }
   if (slice.clippedCount > 0) {
