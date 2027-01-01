@@ -66,8 +66,9 @@ function buildTree(work, zip) {
   }
   const tree = join(work, 'tree');
   mkdirSync(tree);
-  const tar = execFileSync('git', ['archive', '--format=tar', 'HEAD'], { cwd: ROOT, env: TOOL_ENV, maxBuffer: 1 << 30 });
-  execFileSync('tar', ['-x', '-C', tree], { input: tar, env: TOOL_ENV, stdio: ['pipe', 'pipe', 'pipe'] });
+  const tar = join(work, 'tree.tar');
+  execFileSync('git', ['archive', '--format=tar', '-o', tar, 'HEAD'], { cwd: ROOT, env: TOOL_ENV, stdio: 'pipe' });
+  execFileSync('tar', ['-x', '-f', tar, '-C', tree], { env: TOOL_ENV, stdio: 'pipe' });
   return tree;
 }
 

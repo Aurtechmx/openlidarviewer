@@ -184,6 +184,16 @@ describe('the chosen axis in a session', () => {
     expect(JSON.parse(serializeSession(base))).not.toHaveProperty('upChoices');
   });
 
+  it('is left out of the next save once it is set back to the points, also when a session brought it', () => {
+    const s = scan('z');
+    restoreMeshUpChoices([{ content: s.sourceDigest!, axis: 'y' }]);
+    settleMeshUp(s);
+    expect(meshUpChoicesToSave([s])).toContainEqual({ content: s.sourceDigest, axis: 'y' });
+    chooseMeshUp(s, null);
+    expect(chosenMeshUp(s)).toBeNull();
+    expect(meshUpChoicesToSave([s]).map((c) => c.content)).not.toContain(s.sourceDigest);
+  });
+
   it('applies to an open file, and to one hashed or opened later', () => {
     const open = scan('z');
     const d = digest();

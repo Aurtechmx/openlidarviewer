@@ -16,7 +16,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { GDAL_PYTHON, gdalPythonEnv, requireGdalTools } from './helpers/requireGdal';
+import { GDAL_PYTHON, gdalPythonEnv, requireGdalTools, runGdalPython } from './helpers/requireGdal';
 import { rangeServer } from './helpers/tiledTiff';
 import { ArrayBufferRangeSource } from '../src/io/range/ArrayBufferRangeSource';
 import { HttpRangeSource } from '../src/io/range/HttpRangeSource';
@@ -166,8 +166,8 @@ const gdalDecoder: TileImageDecoder = async (bytes) => {
   const key = Buffer.from(bytes).toString('base64');
   let tile = decoded.get(key);
   if (!tile) {
-    const r = spawnSync(GDAL_PYTHON, ['-I', '-c', UNPACK], { input: bytes, env: gdalPythonEnv(), maxBuffer: 1 << 26 });
-    if (r.status !== 0) throw new Error(r.stderr.toString());
+    const r = runGdalPython(UNPACK, bytes);
+    if (r.status !== 0) throw new Error(r.stderr);
     const out = new Uint8Array(r.stdout);
     const [height, width] = new Uint32Array(out.slice(0, 8).buffer);
     tile = { width: width!, height: height!, data: new Uint8ClampedArray(out.slice(8)) };
