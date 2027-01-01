@@ -190,7 +190,7 @@ function findLines(along: Float64Array, across: Float64Array, cell: number): Lin
   }
   const cols = Math.ceil((a1 - a0) / cell) + 1;
   const rows = Math.ceil((c1 - c0) / LINE_BIN_M) + 1;
-  if (!(cols * rows <= MAX_LINE_CELLS)) return [];
+  if (!Number.isFinite(cols * rows) || cols * rows > MAX_LINE_CELLS) return [];
   const count = new Uint16Array(cols * rows);
   const at = (i: number): number => Math.floor((across[i] - c0) / LINE_BIN_M) * cols + Math.floor((along[i] - a0) / cell);
   for (let i = 0; i < along.length; i++) if (count[at(i)] < 65535) count[at(i)]++;

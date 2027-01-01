@@ -880,19 +880,25 @@ export function extractFloorPlan(
   // Axes were found, and the outline along them lost walls.
   const unsnappedKept = snap.axes !== null && axes === null;
   let snapReason: string;
+  let snapCode: 'snap-lost' | 'snap-off' | 'snap-forced' | 'snap-axes' | 'snap-none';
   if (unsnappedKept) {
+    snapCode = 'snap-lost';
     snapReason = 'Wall directions left as traced: walls went missing when the outline was squared.';
   } else if (snap.mode === 'off') {
+    snapCode = 'snap-off';
     snapReason = 'Axis snapping disabled (SNAP_MODE off): wall directions left exactly as traced.';
   } else if (snap.forced && axes) {
+    snapCode = 'snap-forced';
     snapReason = 'Wall directions forced onto the strongest axis pair (SNAP_MODE strong): the automatic bimodal checks did not pass, so right angles may be assumed where the scan shows none.';
   } else if (axes) {
+    snapCode = 'snap-axes';
     snapReason = 'Wall directions snapped to the two dominant perpendicular axes (within ±7°).';
   } else {
+    snapCode = 'snap-none';
     snapReason = 'Wall directions left as traced: no two dominant perpendicular directions found, so no right angles were assumed.';
   }
   reasons.push(snapReason);
-  notes.push({ code: unsnappedKept ? 'snap-lost' : snap.mode === 'off' ? 'snap-off' : snap.forced && axes ? 'snap-forced' : axes ? 'snap-axes' : 'snap-none' });
+  notes.push({ code: snapCode });
   if (thicknessNormalized) {
     notes.push({ code: 'echo', thickness: norm.medianThicknessM, removed: removedM2 });
     reasons.push(

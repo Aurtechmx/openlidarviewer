@@ -92,8 +92,13 @@ const rectangle = (w: { axis: 0 | 1; from: number; to: number; low: number; high
     ? [[w.from, w.low], [w.to, w.low], [w.to, w.high], [w.from, w.high]]
     : [[w.low, w.from], [w.high, w.from], [w.high, w.to], [w.low, w.to]];
 
+/** Cell size of the room grid: larger for a building that would need more than `MAX_ROOM_CELLS`. */
+export function roomCellM(widthM: number, depthM: number): number {
+  return Math.max(ROOM_CELL_M, Math.sqrt((widthM * depthM) / MAX_ROOM_CELLS));
+}
+
 function wallGrid({ walls, angled }: PlanLines, bbox: readonly [number, number, number, number]): OccupancyGrid {
-  const cell = Math.max(ROOM_CELL_M, Math.sqrt(((bbox[2] - bbox[0]) * (bbox[3] - bbox[1])) / MAX_ROOM_CELLS));
+  const cell = roomCellM(bbox[2] - bbox[0], bbox[3] - bbox[1]);
   const margin = 3 * cell;
   const originX = bbox[0] - margin;
   const originY = bbox[1] - margin;

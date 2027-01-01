@@ -58,7 +58,8 @@ function bandLabel(b: FloorPlanConfidenceBand): string {
 function weakWallShare({ wallRings, wallRingObservedFrac: observed }: FloorPlanModel): number | null {
   if (wallRings.length === 0) return 100;
   if (observed.length !== wallRings.length) return null;
-  return Math.round((100 * observed.filter((f) => !(f >= OBSERVED_FRAC_MIN)).length) / wallRings.length);
+  const held = observed.filter((f) => f >= OBSERVED_FRAC_MIN).length;
+  return Math.round((100 * (wallRings.length - held)) / wallRings.length);
 }
 
 /** Derive the presentation summary from a built floor-plan model. */

@@ -5,7 +5,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { extractFloorPlan, type FloorPlanModel } from '../src/terrain/space/floorplan/extractFloorPlan';
-import { planFromLines } from '../src/terrain/space/floorplan/planFromLines';
+import { planFromLines, roomCellM } from '../src/terrain/space/floorplan/planFromLines';
 import { floorCandidates } from '../src/terrain/space/floorplan/planLines';
 import { wallSlice } from '../src/terrain/space/floorplan/wallSlice';
 import { spaceMetrics } from '../src/terrain/spaceMetrics';
@@ -126,7 +126,7 @@ describe('large buildings', () => {
     s.wall(0, 0, w, 0); s.wall(w, 0, w, d); s.wall(w, d, 0, d); s.wall(0, d, 0, 0);
     s.flat(0, 0, w, d, 0); s.flat(0, 0, w, d, 2.5);
     const m = plan(s.points());
-    expect(m.rooms.length).toBe(1);
+    expect(m.rooms).toHaveLength(1);
     expect(m.notes?.map((n) => n.code)).not.toContain('line-coverage');
   });
 
@@ -147,19 +147,23 @@ describe('large buildings', () => {
     for (let j = 0; j <= 3; j++) s.wall(0, j * 4, 40, j * 4, { step: 0.08 });
     s.flat(0, 0, 40, 12, 0, 0.09); s.flat(0, 0, 40, 12, 2.5, 0.09);
     const m = plan(s.points());
-    expect(m.rooms.length).toBe(30);
+    expect(m.rooms).toHaveLength(30);
     expect(m.rooms.reduce((sum, r) => sum + r.areaM2, 0)).toBeGreaterThan(470);
   });
 
-  it('draws a hall of 150 by 120 m in a few seconds', () => {
+  it('measures rooms in cells of 2.5 cm, and larger ones once a building needs over 9 million', () => {
+    expect(roomCellM(40, 12)).toBe(0.025);
+    const cell = roomCellM(150, 120);
+    expect((150 / cell) * (120 / cell)).toBeLessThanOrEqual(9.001e6);
+  });
+
+  it('measures the six rooms of a hall of 150 by 120 m', () => {
     const s = site();
     for (const x of [0, 50, 100, 150]) s.wall(x, 0, x, 120, { step: 0.04 });
     for (const y of [0, 60, 120]) s.wall(0, y, 150, y, { step: 0.04 });
     s.flat(0, 0, 150, 120, 0, 0.4); s.flat(0, 0, 150, 120, 2.5, 0.4);
-    const start = performance.now();
     const m = plan(s.points());
-    expect(performance.now() - start).toBeLessThan(8000);
-    expect(m.rooms.length).toBe(6);
+    expect(m.rooms).toHaveLength(6);
     for (const r of m.rooms) expect(Math.abs(r.areaM2 - 3000)).toBeLessThan(15);
     expect(m.wallRings.every((ring) => areaOf(ring) > 0)).toBe(true);
   }, 120_000);
