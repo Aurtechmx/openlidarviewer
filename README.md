@@ -29,6 +29,7 @@ v0.7.3 is in development on `main`. The latest published release is v0.7.2.
 - Draw GeoTIFF images on the scan's ground plane, up to four at once.
 - Compare the terrain with surveyed checkpoints from a CSV or LandXML file: RMSE, NMAD and 95th percentile.
 - Read cell counts and ground heights inside a boundary from a GeoJSON file (preview).
+- Measure and draw one level of a building at a time, with an experimental floor plan.
 - Export LAZ, and open a scan straight from a ZIP or tar archive.
 - Attach photos and PDFs to an annotation.
 - Distance, height, angle and box results agree with independent programs on the same points, within tolerances set beforehand.

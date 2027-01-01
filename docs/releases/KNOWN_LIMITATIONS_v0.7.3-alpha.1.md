@@ -93,6 +93,22 @@ the surface is verified, and the height step search has been tested on made
 grids only. A repeated analysis or a terrain replay that matches shows that the
 result repeats, not that it is accurate.
 
+### Interiors and floor plans
+
+Floor plans are experimental, for orientation, and not for construction. The
+settings that fit the walls were chosen on one scanned two-storey building.
+Compared with a model of that building, 91 to 92% of the drawn wall area lay
+within 10 cm of a wall, and 84 to 88% of the wall length was drawn. Of its 42
+doors and windows, 21 were found, and 13 openings were drawn where the model has
+none. Other buildings can give other figures, so the confidence of such a plan
+reads Unrated.
+
+Levels are counted from the heights where points gather. A mezzanine, a dropped
+ceiling or high racks can count as a level, and floors less than 2.2 m apart
+count as one. A walled courtyard within about 0.4 m of the floor can be listed
+as a room. The cases are in
+[usage.md](../usage.md#space-and-object-scans).
+
 ### Coordinates
 
 Positions are 32-bit floats around a local origin, so their step grows on wide
