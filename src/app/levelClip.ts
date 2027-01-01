@@ -41,6 +41,7 @@ export function createLevelClip(d: LevelClipDeps) {
   let held: {
     key: string;
     levels: readonly SpaceLevel[];
+    /** Component of the level heights in the measured points. */
     axis: number;
     /** The clip in force before a level was picked. */
     before: ClipBox | null;
@@ -69,8 +70,13 @@ export function createLevelClip(d: LevelClipDeps) {
       return { levels: held.levels, active: null };
     },
 
-    /** Clip to level `index`, or put back the earlier clip with null. The scale is the one the levels were measured with. */
-    pick(index: number | null, verticalUnitToMetres = 1): void {
+    /**
+     * Clip to level `index`, or put back the earlier clip with null. The scale is
+     * the one the levels were measured with. The levels are measured on points
+     * turned to Z-up and the box is in the stored axes, so a scan stored Y-up is
+     * clipped along Y: its measured height is its stored Y.
+     */
+    pick(index: number | null, verticalUnitToMetres = 1, storedUpAxis?: 'z' | 'y'): void {
       if (!held || held.key !== d.scanKey()) return;
       if (index === null) {
         const { before } = held;
@@ -84,7 +90,7 @@ export function createLevelClip(d: LevelClipDeps) {
       if (!level || !whole || !(verticalUnitToMetres > 0)) return;
       const min: [number, number, number] = [...whole.min];
       const max: [number, number, number] = [...whole.max];
-      const a = held.axis;
+      const a = storedUpAxis === 'y' ? AXIS.y : held.axis;
       if (level.lowM !== null) min[a] = Math.max(min[a], level.lowM / verticalUnitToMetres);
       if (level.highM !== null) max[a] = Math.min(max[a], level.highM / verticalUnitToMetres);
       held.active = index;

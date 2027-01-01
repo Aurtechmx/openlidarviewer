@@ -4,7 +4,8 @@
  * Furniture hides walls at sitting height, so walls are read from a band just
  * under the lowest ceiling. Every wall face is fitted as one line along one of
  * the building's two directions, and facing lines are paired into a wall with
- * its measured thickness. The heights below the band find the openings.
+ * its measured thickness. The heights below the band find the openings. Walls at
+ * other angles are then looked for in the points left over.
  *
  * All lengths are metres. Coordinates are in the building frame: `u` and `v`
  * run along the two wall directions, turned by `thetaRad` from the scan's axes.
@@ -34,9 +35,19 @@ export interface PlanOpening {
   readonly open: boolean;
 }
 
+/** A straight wall at another angle than the two main directions. */
+export interface AngledWall {
+  /** The four corners of the drawn strip, counter-clockwise. */
+  readonly ring: readonly (readonly [number, number])[];
+  /** The two ends of its scanned face. */
+  readonly face: readonly [readonly [number, number], readonly [number, number]];
+  readonly bothFaces: boolean;
+}
+
 export interface PlanLines {
   readonly thetaRad: number;
   readonly walls: readonly PlanWall[];
+  readonly angled: readonly AngledWall[];
   readonly openings: readonly PlanOpening[];
   /** The band the walls were read from, above the floor. */
   readonly bandLowM: number;
@@ -124,12 +135,14 @@ export function floorCandidates(h: Iterable<number>): number[] {
 
 /**
  * The angle in [0, 90°) that lines the points up best with two perpendicular
- * axes, or null when no angle stands out.
+ * axes, or null when no angle stands out. With `offAxisDeg`, the best angle at
+ * least that far from the axes the points are given in.
  */
-export function wallDirection(x: ArrayLike<number>, y: ArrayLike<number>): number | null {
+export function wallDirection(x: ArrayLike<number>, y: ArrayLike<number>, offAxisDeg = 0): number | null {
   const n = x.length;
   const step = Math.max(1, Math.floor(n / 20000));
   const score = (deg: number, bin: number): number => {
+    if (offAxisDeg > 0 && (deg < offAxisDeg || deg > 90 - offAxisDeg)) return 0;
     const c = Math.cos((deg * Math.PI) / 180);
     const s = Math.sin((deg * Math.PI) / 180);
     let sum = 0;
@@ -158,7 +171,7 @@ export function wallDirection(x: ArrayLike<number>, y: ArrayLike<number>): numbe
     // Only the first pass counts in the coarse pass's bins.
     if (pass === 0) top = Math.max(top, peak);
   }
-  return top >= 2 * middle ? (((best % 90) + 90) % 90) * (Math.PI / 180) : null;
+  return offAxisDeg > 0 || top >= 2 * middle ? (((best % 90) + 90) % 90) * (Math.PI / 180) : null;
 }
 
 /** Straight lines at constant `across`, strongest first. */
@@ -285,16 +298,22 @@ function touch(a: PlanWall, b: PlanWall): boolean {
 }
 
 /** Drop groups of touching pieces that add up to little: a lamp, a sign, a curtain rail. */
-function dropLoose(walls: readonly PlanWall[]): PlanWall[] {
+function dropLoose(walls: readonly (PlanWall | AngledRun)[]): { main: PlanWall[]; angled: AngledRun[] } {
   const left = new Set(walls);
-  const kept: PlanWall[] = [];
+  const main: PlanWall[] = [];
+  const angled: AngledRun[] = [];
+  const meet = (a: PlanWall | AngledRun, b: PlanWall | AngledRun): boolean => {
+    if ('dir' in a) return touchAngled(a, b);
+    return 'dir' in b ? touchAngled(b, a) : touch(a, b);
+  };
   for (const first of walls) {
     if (!left.delete(first)) continue;
     const group = [first];
-    for (const piece of group) for (const w of left) if (touch(piece, w)) { left.delete(w); group.push(w); }
-    if (group.reduce((sum, w) => sum + w.to - w.from, 0) >= MIN_GROUP_M) kept.push(...group);
+    for (const piece of group) for (const w of left) if (meet(piece, w)) { left.delete(w); group.push(w); }
+    if (group.reduce((sum, w) => sum + w.to - w.from, 0) < MIN_GROUP_M) continue;
+    for (const w of group) if ('dir' in w) angled.push(w); else main.push(w);
   }
-  return kept;
+  return { main, angled };
 }
 
 /** Bring wall ends to the walls they meet, so corners close and do not overshoot. */
@@ -426,9 +445,145 @@ function mergeOpenings(all: readonly PlanOpening[]): PlanOpening[] {
   return kept;
 }
 
+/** A wall at another angle is at least this long. An open door leaf is shorter. */
+const MIN_ANGLED_M = 1;
+/** From one end to the other it moves at least this far off each main direction. A line grazing furniture moves less. */
+const MIN_SHIFT_M = 0.45;
+const OFF_AXIS_DEG = 5;
+/** A main line shorter than this can be a step of a slanted wall. */
+const SHORT_LINE_M = 1;
+const MAX_ANGLES = 8;
+
+interface PlanPoints { readonly u: Float64Array; readonly v: Float64Array; readonly h: ArrayLike<number> }
+
+/** An angled wall in its own frame: `dir` runs along it and `side` across it. */
+interface AngledRun {
+  readonly dir: Pair;
+  readonly side: Pair;
+  readonly from: number;
+  readonly to: number;
+  readonly low: number;
+  readonly high: number;
+  readonly face: number;
+  readonly bothFaces: boolean;
+}
+type Pair = readonly [number, number];
+
+const onRun = (w: AngledRun, x: number, y: number): boolean => {
+  const r = x * w.dir[0] + y * w.dir[1];
+  const o = x * w.side[0] + y * w.side[1];
+  return r >= w.from - 0.05 && r <= w.to + 0.05 && o >= w.low - 0.05 && o <= w.high + 0.05;
+};
+
+/** Straight walls at other angles among the band points `pool`. Each must stand below the band too. */
+function findAngled(pool: number[], all: PlanPoints): AngledRun[] {
+  const out: AngledRun[] = [];
+  let rest = pool;
+  for (let pass = 0; pass < MAX_ANGLES && rest.length >= 100; pass++) {
+    const t = wallDirection(rest.map((i) => all.u[i]), rest.map((i) => all.v[i]), OFF_AXIS_DEG);
+    if (t === null) break;
+    const c = Math.cos(t); const s = Math.sin(t);
+    const a = Float64Array.from(rest, (i) => c * all.u[i] + s * all.v[i]);
+    const b = Float64Array.from(rest, (i) => -s * all.u[i] + c * all.v[i]);
+    const long = (l: Line): boolean => l.to - l.from >= MIN_ANGLED_M;
+    const runs = [...pairLines(findLines(a, b, STEP_M).filter(long), 0), ...pairLines(findLines(b, a, STEP_M).filter(long), 1)]
+      .filter((w) => w.to - w.from >= MIN_ANGLED_M)
+      .map((w): AngledRun => ({ ...w, dir: w.axis === 0 ? [c, s] : [-s, c], side: w.axis === 0 ? [-s, c] : [c, s] }));
+    if (runs.length === 0) break;
+    for (const w of runs) {
+      const standing = new Set<number>();
+      let above = 0; let below = 0;
+      for (let i = 0; i < all.h.length; i++) {
+        const r = all.u[i] * w.dir[0] + all.v[i] * w.dir[1];
+        if (r < w.from || r > w.to) continue;
+        const o = all.u[i] * w.side[0] + all.v[i] * w.side[1];
+        if (all.h[i] >= BANDS[MID][0] && all.h[i] <= BANDS[UPPER][1] && o >= w.low - FACE_M && o <= w.high + FACE_M) standing.add(Math.floor((r - w.from) / STEP_M));
+        if (Math.abs(all.h[i]) >= 0.12) continue;
+        if (o > w.face + 0.06 && o < w.face + 0.5) above++;
+        if (o < w.face - 0.06 && o > w.face - 0.5) below++;
+      }
+      if (standing.size * STEP_M < 0.5 * (w.to - w.from)) continue;
+      if ((w.to - w.from) * Math.min(Math.abs(w.dir[0]), Math.abs(w.dir[1])) < MIN_SHIFT_M) continue;
+      if (w.bothFaces) out.push(w);
+      else if (above >= below) out.push({ ...w, low: w.face - ONE_FACE_M, high: w.face });
+      else out.push({ ...w, low: w.face, high: w.face + ONE_FACE_M });
+    }
+    rest = rest.filter((i) => !runs.some((w) => onRun(w, all.u[i], all.v[i])));
+  }
+  return out;
+}
+
+/** Where the line through `p` along `d` meets a wall, in metres along `d`: its face and its far side. */
+function meets(p: Pair, d: Pair, w: PlanWall): { face: number; far: number } | null {
+  const across = w.axis === 0 ? 1 : 0;
+  const at = (offset: number): number => (offset - p[across]) / d[across];
+  const [low, high] = [at(w.low), at(w.high)];
+  const along = p[w.axis] + (d[w.axis] * (low + high)) / 2;
+  if (!Number.isFinite(along) || along < w.from - JOIN_M || along > w.to + JOIN_M) return null;
+  const nearer = Math.abs(low) < Math.abs(high) ? low : high;
+  return { face: w.bothFaces ? nearer : at(w.face), far: Math.max(low, high) };
+}
+
+/** The drawn strip of a run, with its ends taken to the main walls they meet. */
+function drawAngled(w: AngledRun, main: readonly PlanWall[]): AngledWall {
+  const point = (r: number, o: number): Pair => [r * w.dir[0] + o * w.side[0], r * w.dir[1] + o * w.side[1]];
+  const reach = (end: Pair, d: Pair): { face: number; far: number } => {
+    let best = { face: Infinity, far: 0 };
+    for (const m of main) {
+      const hit = meets(end, d, m);
+      if (hit && Math.abs(hit.face) <= JOIN_M && Math.abs(hit.face) < Math.abs(best.face)) best = hit;
+    }
+    return Number.isFinite(best.face) ? best : { face: 0, far: 0 };
+  };
+  const before = reach(point(w.from, w.face), [-w.dir[0], -w.dir[1]]);
+  const after = reach(point(w.to, w.face), w.dir);
+  // The strip runs on through the wall it meets. The face ends at that wall's face.
+  const from = w.from - Math.max(before.far, 0); const to = w.to + Math.max(after.far, 0);
+  const ring = [point(from, w.low), point(to, w.low), point(to, w.high), point(from, w.high)];
+  // Every strip runs counter-clockwise, so overlaps at a corner stay filled.
+  if (w.dir[0] * w.side[1] - w.dir[1] * w.side[0] < 0) ring.reverse();
+  return { ring, face: [point(w.from - before.face, w.face), point(w.to + after.face, w.face)], bothFaces: w.bothFaces };
+}
+
+/** The two ends of a wall's face. */
+const faceEnds = (w: PlanWall | AngledRun): readonly [Pair, Pair] => {
+  if ('dir' in w) {
+    const end = (r: number): Pair => [r * w.dir[0] + w.face * w.side[0], r * w.dir[1] + w.face * w.side[1]];
+    return [end(w.from), end(w.to)];
+  }
+  return w.axis === 0 ? [[w.from, w.face], [w.to, w.face]] : [[w.face, w.from], [w.face, w.to]];
+};
+
+/** Whether an angled run and another wall meet: an end of one lies near the other. */
+function touchAngled(a: AngledRun, b: PlanWall | AngledRun): boolean {
+  const toSegment = ([x, y]: Pair, [[ax, ay], [bx, by]]: readonly [Pair, Pair]): number => {
+    const t = ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2);
+    const k = Math.max(0, Math.min(1, t));
+    return Math.hypot(ax + k * (bx - ax) - x, ay + k * (by - ay) - y);
+  };
+  const [p, q] = [faceEnds(a), faceEnds(b)];
+  return p.some((e) => toSegment(e, q) <= JOIN_M) || q.some((e) => toSegment(e, p) <= JOIN_M);
+}
+
+/** Bring the ends of the main walls to the angled walls they meet. */
+function joinAngled(walls: readonly PlanWall[], angled: readonly AngledWall[]): PlanWall[] {
+  return walls.map((w) => {
+    let { from, to } = w;
+    const across = w.axis === 0 ? 1 : 0;
+    for (const { face: [p, q] } of angled) {
+      const t = (w.face - p[across]) / (q[across] - p[across]);
+      const slack = JOIN_M / Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (!Number.isFinite(t) || t < -slack || t > 1 + slack) continue;
+      const at = p[w.axis] + t * (q[w.axis] - p[w.axis]);
+      if (at > to && at - to <= JOIN_M) to = at;
+      if (at < from && from - at <= JOIN_M) from = at;
+    }
+    return { ...w, from, to };
+  });
+}
+
 /**
- * The walls and openings, or null when the points show no two perpendicular
- * wall directions. `h` is the height above the floor.
+ * The walls and openings, or null when the points show no main wall direction. `h` is the height above the floor.
  */
 export function planLines(x: ArrayLike<number>, y: ArrayLike<number>, h: ArrayLike<number> & Iterable<number>): PlanLines | null {
   const band = highBand(h);
@@ -440,10 +595,15 @@ export function planLines(x: ArrayLike<number>, y: ArrayLike<number>, h: ArrayLi
   // The smaller turn of the two that square the plan to the page.
   const theta = found > Math.PI / 4 ? found - Math.PI / 2 : found;
   const c = Math.cos(theta); const s = Math.sin(theta);
-  const u = Float64Array.from(pick, (i) => c * x[i] + s * y[i]);
-  const v = Float64Array.from(pick, (i) => -s * x[i] + c * y[i]);
+  const all: PlanPoints = {
+    u: Float64Array.from(h, (_, i) => c * x[i] + s * y[i]),
+    v: Float64Array.from(h, (_, i) => -s * x[i] + c * y[i]),
+    h,
+  };
+  const u = Float64Array.from(pick, (i) => all.u[i]);
+  const v = Float64Array.from(pick, (i) => all.v[i]);
   const seen = new Seen();
-  for (let i = 0; i < h.length; i++) seen.add(c * x[i] + s * y[i], -s * x[i] + c * y[i], h[i]);
+  for (let i = 0; i < h.length; i++) seen.add(all.u[i], all.v[i], h[i]);
 
   // A wall carries returns lower down too. A beam, a lamp or a duct does not.
   const standing = (axis: 0 | 1) => (l: Line): boolean => {
@@ -454,32 +614,49 @@ export function planLines(x: ArrayLike<number>, y: ArrayLike<number>, h: ArrayLi
     }
     return on >= 0.25 * n;
   };
-  const alongU = findLines(u, v, STEP_M).filter(standing(0));
-  const alongV = findLines(v, u, STEP_M).filter(standing(1));
-  if (alongU.length === 0 || alongV.length === 0) return null;
+  let alongU = findLines(u, v, STEP_M).filter(standing(0));
+  let alongV = findLines(v, u, STEP_M).filter(standing(1));
+  // A slightly slanted wall also shows as a stair of short lines, so the points
+  // of short lines count for the other angles too.
+  const onLine = (a: number, b: number) => (l: Line): boolean =>
+    l.to - l.from >= SHORT_LINE_M && a >= l.from - 0.05 && a <= l.to + 0.05 && Math.abs(b - l.offset) <= 0.05;
+  const runs = findAngled(pick.filter((i) => !alongU.some(onLine(all.u[i], all.v[i])) && !alongV.some(onLine(all.v[i], all.u[i]))), all);
+  const keep = (at: (along: number, offset: number) => Pair) => (l: Line): boolean => {
+    if (l.to - l.from >= SHORT_LINE_M) return true;
+    let n = 0; let on = 0;
+    for (let a = l.from + STEP_M / 2; a < l.to; a += STEP_M) {
+      n++;
+      if (runs.some((w) => onRun(w, ...at(a, l.offset)))) on++;
+    }
+    return on < 0.6 * n;
+  };
+  alongU = alongU.filter(keep((a, o) => [a, o]));
+  alongV = alongV.filter(keep((a, o) => [o, a]));
+  if (alongU.length + alongV.length === 0) return null;
   // The strip of a one-face wall lies behind the scanned face, so rooms keep their measured size.
-  const placed = dropLoose([...pairLines(alongU, 0), ...pairLines(alongV, 1)]).map((w): PlanWall => {
+  const standingWalls = dropLoose([...pairLines(alongU, 0), ...pairLines(alongV, 1), ...runs]);
+  const placed = standingWalls.main.map((w): PlanWall => {
     if (w.bothFaces) return w;
     return roomSide(seen, w.axis, w.face, w.from, w.to) > 0
       ? { ...w, low: w.face - ONE_FACE_M, high: w.face }
       : { ...w, low: w.face, high: w.face + ONE_FACE_M };
   });
   const openings: PlanOpening[] = [];
-  const walls = bridgeDoorways(joinEnds(placed), seen, openings);
-  openings.push(...walls.flatMap((w) => {
+  const main = bridgeDoorways(joinEnds(placed), seen, openings);
+  openings.push(...main.flatMap((w) => {
     if (w.bothFaces) return [...faceOpenings(seen, w, w.low, -1), ...faceOpenings(seen, w, w.high, 1)];
     return faceOpenings(seen, w, w.face, w.high === w.face ? 1 : -1);
   }));
-  let on = 0;
-  for (let i = 0; i < u.length; i++) {
-    if (walls.some((w) => {
-      const [a, b] = w.axis === 0 ? [u[i], v[i]] : [v[i], u[i]];
-      return a >= w.from - 0.05 && a <= w.to + 0.05 && b >= w.low - 0.05 && b <= w.high + 0.05;
-    })) on++;
-  }
+  const left = pick.filter((i) => !main.some((w) => {
+    const [a, b] = w.axis === 0 ? [all.u[i], all.v[i]] : [all.v[i], all.u[i]];
+    return a >= w.from - 0.05 && a <= w.to + 0.05 && b >= w.low - 0.05 && b <= w.high + 0.05;
+  }));
+  const angled = standingWalls.angled.map((w) => drawAngled(w, main));
+  const walls = joinAngled(main, angled);
+  const off = left.filter((i) => !standingWalls.angled.some((w) => onRun(w, all.u[i], all.v[i]))).length;
   const residuals = [...alongU, ...alongV].map((l) => l.residual).sort((a, b) => a - b);
   return {
-    thetaRad: theta, walls, openings: mergeOpenings(openings), bandLowM: band.low, bandHighM: band.high,
-    residualM: residuals[residuals.length >> 1], explained: on / u.length,
+    thetaRad: theta, walls, angled, openings: mergeOpenings(openings), bandLowM: band.low, bandHighM: band.high,
+    residualM: residuals[residuals.length >> 1], explained: 1 - off / u.length,
   };
 }

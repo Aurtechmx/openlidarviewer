@@ -175,6 +175,8 @@ export interface RouteGeometry {
   readonly positions: Float32Array;
   readonly classification?: Uint8Array;
   readonly verticalAxisHint?: 'z';
+  /** The axis the scan stores as up. The gathered points are Z-up either way. */
+  readonly sourceUpAxis?: 'z' | 'y';
   readonly residentOnly: boolean;
   readonly totalPoints: number;
   /**
@@ -357,6 +359,8 @@ export interface SpaceExportContext {
   /** The clip box the figures were measured under; see {@link ScanRouteFramePort.clipKey}. */
   readonly clipKey: string;
   readonly upAxis: SpaceMetrics['up'];
+  /** The axis the scan stores as up; `positions` are Z-up. */
+  readonly storedUpAxis?: 'z' | 'y';
   readonly basename: string;
   /** The other layers the gather read, by name, captured at the gather; absent for one layer. */
   readonly combinedWith?: readonly string[];
@@ -378,6 +382,7 @@ interface ReportInputs {
   /** The coordinator's own copy of the routed points, in the scan's source units. */
   readonly points: Float32Array;
   readonly shape: ScanShape;
+  readonly storedUpAxis?: 'z' | 'y';
   readonly spaceKind: 'interior' | 'object';
   readonly hasRgb: boolean;
   /** Every loaded point, the count the report shows as loaded. */
@@ -638,6 +643,7 @@ export function createScanRouteCoordinator(deps: ScanRouteCoordinatorDeps): Scan
       unitKnown,
       ...(grid !== null ? { groundGrid: grid } : {}),
       upAxis: shape.up,
+      ...(inputs.storedUpAxis ? { storedUpAxis: inputs.storedUpAxis } : {}),
       basename: frame.basename() || 'scan',
       ...(combinedWith.length > 0 ? { combinedWith } : {}),
       ...((t) => (t ? { coverageNote: truncationText(t), truncation: t } : {}))(truncationOf({ metadata: { truncation: frame.truncation?.() ?? undefined } })),
@@ -697,6 +703,7 @@ export function createScanRouteCoordinator(deps: ScanRouteCoordinatorDeps): Scan
         // Copied, so a later streaming buffer reuse cannot corrupt the report's inputs.
         points: Float32Array.from(points),
         shape,
+        ...(gathered.sourceUpAxis ? { storedUpAxis: gathered.sourceUpAxis } : {}),
         spaceKind,
         hasRgb: geometry.hasRgb(),
         totalPoints: gathered.totalPoints,

@@ -440,13 +440,15 @@ export function wallSlice(
   if (n < 16) return empty;
 
   const { v: vOff, h1: h1Off, h2: h2Off } = upOffsets(params.upAxis);
+  // Seen from above with X to the right, a Y-up scan has -Z up the page.
+  const h2Scale = params.upAxis === 'y' ? -u2m : u2m;
   const stride = Math.max(1, Math.floor(n / maxSamples));
 
   let H1: number[] = [], H2: number[] = [], V: number[] = [];
   for (let i = 0; i < n; i += stride) {
     const b = i * 3;
     const h1 = positions[b + h1Off] * u2m;
-    const h2 = positions[b + h2Off] * u2m;
+    const h2 = positions[b + h2Off] * h2Scale;
     const vv = positions[b + vOff] * v2m;
     if (!Number.isFinite(h1) || !Number.isFinite(h2) || !Number.isFinite(vv)) continue;
     H1.push(h1); H2.push(h2); V.push(vv);
