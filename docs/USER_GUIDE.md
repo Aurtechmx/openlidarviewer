@@ -181,6 +181,13 @@ A lasso volume measures the points inside a shape you drag on the view. With sev
 
 A profile's headline gives the 3D length, the height change and the grade between the picked points. Open the Profile Workbench to step through the returns. If you change the line, press Re-read section before you export. Export returns writes the corridor's returns as a CSV with a JSON receipt, and the profile sheet PDF prints at standard scales. Max grade is taken over one station pair, so one noisy station can set it; the Max grade over 10.00 m or more row is steadier. Profile details and Compare ground methods are in [usage.md](usage.md#profiles).
 
+The workbench also has these tools:
+
+- Select a return and point at another to read the distance between them, in the section and in 3D.
+- Station returns shows which returns gave a station its height.
+- Read from the file (preview) reads every return in the corridor from a streamed COPC scan, in place of the loaded points.
+- Line of sight (experimental) states whether a straight line between the two ends is clear, grazing, blocked or unknown over the terrain grid.
+
 ### The trust badge
 
 A measurement on a fully loaded scan carries a red, yellow or green dot. It grades whether the endpoints landed on real returns and how dense the data around them is. With several scans open, it counts the points of the measurement's own scan and of the scans in one frame with it. A streaming COPC or EPT scan has no resident points to grade against, so its measurements carry no dot. A measurement whose scan is not open carries none either.
@@ -251,6 +258,20 @@ To make a map sheet:
 
 Sheet styles, languages and the raster details are in [usage.md](usage.md#terrain-products). Contour Studio is described in [contour-studio.md](contour-studio.md).
 
+### Check the result
+
+These tools are in the command palette (`Cmd-K` or `Ctrl-K`). All but Compare with checkpoints are previews.
+
+| Tool | What it does |
+|---|---|
+| Inspect terrain | lists the groups of cells that most need a check, with the reason for each, and proposes a profile across a group |
+| Compare with checkpoints | compares the surface with surveyed points from a CSV or LandXML file, and gives the RMSE and the other figures from 20 independent checkpoints up |
+| Open reference terrain | subtracts a GeoTIFF or Esri ASCII Grid that has the same cells, coordinate system and vertical reference |
+| Analyse by boundary | gives the cell counts and heights inside a polygon from a GeoJSON file, on a COPC scan in a WGS 84 UTM zone |
+| Repeat analysis | builds an analysed area again on its COPC scan and lists every value beside the first |
+
+Checkpoint figures describe this terrain at those points and are not a survey accuracy class. Steps and limits are in [usage.md](usage.md#inspect-terrain-preview) and [checkpoints.md](methods/checkpoints.md).
+
 ### Flow Pulse
 
 Flow Pulse traces where water would run on the surface.
@@ -278,6 +299,15 @@ If no route is found, move the start or goal, use Inspect a cell to see what blo
 ### When the scan is not ground
 
 When a scan reads as an interior space or a compact object, the viewer shows a Space scan or Object scan panel instead, with the dimensions, planes and capture quality that suit it, and a report of its own. If the detection is wrong, change Treat scan as (Terrain, Object, Interior or Auto), or press Run terrain contours anyway.
+
+When an interior has more than one level, each level has a button under Storeys / levels.
+
+1. Press a level. The clip box closes on it, and the figures, the space report and the floor plan cover that level only.
+2. Check that the box does not cut through a floor or ceiling, as it can on stairs and split levels.
+3. Press Floor plan preview for the plan (experimental). In a building with straight walls it shows doorways, windows and room areas.
+4. Press All levels to put back the clip you had before.
+
+A floor plan is for orientation and not for construction. It can miss a door or window, and it can draw a tall wardrobe as a wall. The rules are in [usage.md](usage.md#space-and-object-scans).
 
 ### Compare two scans
 
@@ -310,7 +340,7 @@ If a scan has no classes, the viewer can estimate ground, vegetation and buildin
 
 The result card says the classes are derived, not the producer's and not survey-grade. Its ground support figure, between 0 and 1, is a heuristic score, not accuracy or a probability. Auto-classify does not find wires, poles, water, bridges or noise. It needs points in memory, so it does not run on a streaming scan, and a scan in degrees must be reprojected first.
 
-To correct classes by hand, open Fix by hand, pick a class under Change to, press Draw to reclassify, and draw around the points. Undo and Redo say how many points moved, and your source file is never modified. Clear classes, Restore earlier classes, the class filters and how exports record derived classes are in [usage.md](usage.md#classification).
+To correct classes by hand, open Fix by hand, pick a class under Change to, press Draw to reclassify, and draw around the points. Undo and Redo say how many points moved, and your source file is never modified. On a streamed COPC scan with a Keep inside clip, Open editable copy opens the points in the box as a loaded scan you can edit. Clear classes, Restore earlier classes, the class filters and how exports record derived classes are in [usage.md](usage.md#classification).
 
 ---
 
@@ -361,6 +391,16 @@ Work is matched to scans by content, not file name. If the open file differs fro
 ### Share links
 
 Copy view link copies a link to the current view: camera, colour mode, point sizing and the selected annotation. It carries no scan data, so the recipient opens the same scan. With several scans open the link is for the active scan, which the message names: the recipient opens that scan first. The button is off while a streamed scan is shown, because a view link restores only onto a scan opened from a file. A `?copc=` link opens a remote dataset when the page loads; see [usage.md](usage.md#sharing-a-view).
+
+### Review packages
+
+A review package (`.olvreview`) hands your findings to another person in one file.
+
+1. Press Create review package on the Export tab.
+2. Tick the annotations that are findings and the extras you want, such as the scan report, the scan files or a two-scan comparison, then press Create package.
+3. The other person drops the file onto the window. The report and the findings can be read before any scan is open, and each file is checked against its recorded SHA-256.
+
+A package is not encrypted. It holds the scan file names and every measurement in the session. Photos and PDFs added with Attach file on an annotation go into it unchanged, including any GPS position stored in a photo. What it holds is in [usage.md](usage.md#review-packages).
 
 ### Recovery
 
