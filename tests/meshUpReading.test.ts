@@ -99,6 +99,32 @@ describe('the up axis read from the points', () => {
     expect(withUpReading(ball.subarray(0, 300), undefined)).toBeUndefined();
   });
 
+  /** A tube of radius `w` and height `h` standing on the origin. */
+  const tube = (r: () => number, w: number, h: number, n: number): Array<[number, number, number]> => Array.from({ length: n }, () => {
+    const t = r() * 2 * Math.PI;
+    return [w * Math.cos(t), w * Math.sin(t), r() * h];
+  });
+  const crown = (r: () => number): Array<[number, number, number]> => Array.from({ length: 8000 }, () => {
+    const u = r() * 2 - 1; const t = r() * 2 * Math.PI; const s = Math.sqrt(1 - u * u) * Math.cbrt(r());
+    return [2.5 * s * Math.cos(t), 2.5 * s * Math.sin(t), 7 + 3 * u];
+  });
+  const ROUND: Record<string, Shape> = {
+    'a pole': (r) => tube(r, 0.1, 6, 8000),
+    'a column': (r) => tube(r, 0.5, 4, 8000),
+    'a tree': (r) => [...tube(r, 0.15, 4, 2000), ...crown(r)],
+  };
+  it.each(Object.keys(ROUND))('is not clear for %s, which has as many points at a few X values as at a few values of the other level axis', (name) => {
+    for (const axis of ['y', 'z'] as const) expect([0, 10, 45, 70].map((d) => readMeshUp(stored(ROUND[name]!, axis, d)))).toEqual([null, null, null, null]);
+  });
+
+  it('follows the ground a pole stands on', () => {
+    const onGround: Shape = (r) => [...tube(r, 0.1, 6, 6000), ...Array.from({ length: 2000 }, (): [number, number, number] => {
+      const t = r() * 2 * Math.PI; const d = 1.5 * Math.sqrt(r());
+      return [d * Math.cos(t), d * Math.sin(t), r() * 0.02];
+    })];
+    for (const axis of ['y', 'z'] as const) expect([0, 10, 45, 70].map((d) => readMeshUp(stored(onGround, axis, d)))).toEqual([axis, axis, axis, axis]);
+  });
+
   it('ignores points that are not finite', () => {
     const p = stored(SHAPES['a room']!, 'z', 20);
     for (let i = 0; i < 300; i += 3) p[i] = NaN;

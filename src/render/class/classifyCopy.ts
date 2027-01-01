@@ -60,7 +60,7 @@ export const DERIVED_CLASSES_LINE =
  * frame, so Analyse leaves them out until Classify runs again in this one.
  */
 export const FRAME_STALE_CLASSES_LINE =
-  'Out of date: the coordinate system changed after these classes were derived. Analyse leaves them out until Classify runs again.';
+  'Out of date: the coordinate system or up axis changed after these classes were derived. Analyse leaves them out until Classify runs again.';
 
 /** The same line for Fill unclassified, which keeps the file's own classes. */
 export const FILLED_CLASSES_LINE =

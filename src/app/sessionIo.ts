@@ -121,6 +121,7 @@ import type { Annotation } from '../render/annotate/types';
 import { checkFor, checkSource, type SourceCheck } from '../io/sessionSourceIdentity';
 import type { SessionSourceDeps } from './projectFrame';
 import { overlayRegistry } from './overlayRegistry';
+import { peekCloudUpAxisIndex } from '../render/layerUpRegistry';
 import { classFrameKey, restoreClassChangesDetailed } from './session/classChanges';
 import { isPreviewRecord, streamRecordOf } from '../io/previewRecord';
 import { matchedScanOf, sameFileMatch, type MatchedScan } from './sessionMatchedScan';
@@ -356,6 +357,16 @@ function savedSourceOf(summary: SessionScanSummary | undefined): Parameters<type
     ? { address: summary.sourceAddress, headFingerprint: summary.contentFingerprint, ...(summary.strongEtag ? { etag: summary.strongEtag } : {}) }
     : undefined;
   return { name: summary?.fileName, sha256: summary?.sha256, ...(remote ? { remote } : {}) };
+}
+
+/** The axis heights on an open layer are read along: its resolved one, or `recorded` while the layer is not open. */
+function openUpAxis(deps: SessionIoDeps, layerId: string | undefined, recorded: 'y' | 'z'): 'y' | 'z' {
+  const viewer = deps.getViewer();
+  // Work that names no layer is placed on the active scan.
+  const id = layerId === undefined ? deps.getActiveScanId() : viewer.clouds().find((v) => deps.layerStableId?.(v) === layerId);
+  const cloud = id ? viewer.getCloud(id) : undefined;
+  if (!cloud) return recorded;
+  return peekCloudUpAxisIndex(cloud) === 2 ? 'z' : 'y';
 }
 
 /** Compare every saved layer that maps to an open one with that file. */
@@ -1085,7 +1096,7 @@ export async function importSession(
       // A layer can have another up axis than the active layer of the session.
       const axisOf = (x: Annotation | Measurement): 'y' | 'z' => {
         const axis = live?.find((l) => l.layerId === x.owner?.layerId)?.upAxis;
-        return axis === 'y' || axis === 'z' ? axis : session.upAxis;
+        return openUpAxis(deps, x.owner?.layerId, axis === 'y' || axis === 'z' ? axis : session.upAxis);
       };
       const axes = new Set(unconfirmed.map(axisOf));
       const identity = deps.sourceIdentity;
@@ -2027,9 +2038,11 @@ export async function restoreHeldSessionWork(deps: SessionIoDeps, openedLayerId:
     if (items.length > 0) {
       const originOf = (x: Annotation | Measurement): readonly [number, number, number] =>
         (x.owner?.layerId ? deps.layerOrigin?.(x.owner.layerId) : null) ?? [exportOrigin[0], exportOrigin[1], exportOrigin[2]];
+      const axisOf = (x: Annotation | Measurement): 'y' | 'z' => openUpAxis(deps, x.owner?.layerId, held.upAxis);
+      const axes = new Set(items.map(axisOf));
       const identity = deps.sourceIdentity;
       // Asked as an automatic restore's question, so a user import waits for it rather than asking over it.
-      const ok = await askForSessionRestore(since, () => identity.confirm({ checks, items, originOf, upAxis: held.upAxis }));
+      const ok = await askForSessionRestore(since, () => identity.confirm({ checks, items, originOf, upAxis: axes.size === 1 ? [...axes][0]! : held.upAxis }));
       if (!ok || movedOn()) return 0;
       const { labelWork } = await loadSessionSourceGate();
       // A coordinate system picked meanwhile can place a layer elsewhere in the scene.
@@ -2037,8 +2050,8 @@ export async function restoreHeldSessionWork(deps: SessionIoDeps, openedLayerId:
       if (framesNow() !== movedAgainst) return await restoreHeldSessionWork(deps, openedLayerId, slot);
       placed = {
         ...placed,
-        measurements: labelWork(placed.measurements, checks, originOf, held.upAxis),
-        annotations: labelWork(placed.annotations, checks, originOf, held.upAxis),
+        measurements: placed.measurements.flatMap((m) => labelWork([m], checks, originOf, axisOf(m))),
+        annotations: placed.annotations.flatMap((a) => labelWork([a], checks, originOf, axisOf(a))),
       };
     }
   }

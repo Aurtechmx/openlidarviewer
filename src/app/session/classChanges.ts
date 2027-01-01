@@ -43,6 +43,7 @@ import { isMethodId } from '../../science/methodRegistry';
 import { singleLine } from '../../export/safeText';
 import { AUTO_CLASSIFY_NAME, FILL_UNCLASSIFIED_NAME } from '../../render/class/classifyCopy';
 import { classRunsFrameStop, type ClassifierFrame } from '../../render/class/classifyOffer';
+import { peekCloudUpAxisIndex } from '../../render/layerUpRegistry';
 
 /** The viewer surface used: the class-edit calls a live edit goes through. */
 export interface ClassChangeViewer {
@@ -80,6 +81,15 @@ export function classFrameKey(
 ): string | null {
   if (!crs) return null;
   return [crs.kind ?? '', crs.epsg ?? '', crs.linearUnitToMetres ?? '', crs.verticalUnitToMetres ?? ''].join('|').slice(0, 200);
+}
+
+/**
+ * {@link classFrameKey} for one scan. Derived classes read height along the
+ * scan's up axis, so a Y-up scan has it in its key. Sessions written before the
+ * key held it were classified along Z, and their key has no axis.
+ */
+function scanFrameKey(frame: string | null, cloud: PointCloud): string | null {
+  return peekCloudUpAxisIndex(cloud) === 1 ? `${frame ?? ''}|y-up` : frame;
 }
 
 /** What a save did with the open scans' class changes, by scan name. */
@@ -133,6 +143,7 @@ export function collectClassChanges(
     const layerId = opts.stableIdFor?.(id);
     const mark = cloud.classMark;
     const derived = state === 'derived';
+    const frame = scanFrameKey(opts.frame, cloud);
     layers.push({
       ...(layerId ? { layerId } : {}),
       fileName: nameOf(cloud, id),
@@ -146,7 +157,7 @@ export function collectClassChanges(
       // clear or kept by a fill: without it a restore reads them as unedited.
       ...(state !== 'source' && classesHandEdited(cloud) ? { edited: true as const } : {}),
       ...(derived && mark.support !== undefined ? { support: mark.support } : {}),
-      ...(derived && opts.frame ? { frame: opts.frame } : {}),
+      ...(derived && frame ? { frame } : {}),
       ...(derived && cloud.derivedClassificationFrameInvalid ? { frameStale: true as const } : {}),
       ...encoded,
       codesHash: hashClassCodes(codes),
@@ -466,14 +477,15 @@ export function restoreClassChangesDetailed(viewer: ClassChangeViewer, block: Se
     const live = cloud.classification;
     const name = nameOf(cloud, id);
     // Identical codes do not prove the derived labels belong to the current frame.
-    const staleFrame = entry.state === 'derived' && (entry.frameStale || (entry.frame ?? null) !== ctx.frame);
+    const frame = scanFrameKey(ctx.frame, cloud);
+    const staleFrame = entry.state === 'derived' && (entry.frameStale || (entry.frame ?? null) !== frame);
     if (live && !staleFrame && cloud.classificationProvenance === entry.state && sameCodes(live, codes)) { used.add(id); restored.push(name); continue; }
     if (live && changedHere(id)) {
       // Class changes made on the open scan since it was opened are the user's work.
       refuse('the open scan already has class changes of its own, which were kept. To take the session\'s, close and reopen the scan, then import the session again');
       continue;
     }
-    if (applyRestoredCodes(viewer, id, cloud, entry, codes, !!live, ctx.frame)) (entry.filled ? staleFilled : stale).push(name);
+    if (applyRestoredCodes(viewer, id, cloud, entry, codes, !!live, frame)) (entry.filled ? staleFilled : stale).push(name);
     used.add(id);
     restored.push(name);
   }
@@ -483,11 +495,11 @@ export function restoreClassChangesDetailed(viewer: ClassChangeViewer, block: Se
   // codes back. Where the frame stops the runs, the frame's fix is said instead.
   const stop = classRunsFrameStop([...(stale.length > 0 ? [AUTO_CLASSIFY_NAME] : []), ...(staleFilled.length > 0 ? [FILL_UNCLASSIFIED_NAME] : [])], ctx.classifierFrame);
   const staleNote = stale.length > 0
-    ? ` The derived classes on ${join(stale)} were made under another coordinate system${stop ? ', so Analyse leaves them out.' : ', so run Auto-classify again before analysing.'}`
+    ? ` The derived classes on ${join(stale)} were made under another coordinate system or up axis${stop ? ', so Analyse leaves them out.' : ', so run Auto-classify again before analysing.'}`
     : '';
   const those = staleFilled.length === 1 ? 'that scan' : 'those scans';
   const staleFilledNote = staleFilled.length > 0
-    ? ` The filled classes on ${join(staleFilled)} were made under another coordinate system, so Analyse leaves out every class on ${those}, the file's own included.${stop ? '' : ' Where the Classes page offers Restore earlier classes, press it, then Fill unclassified points.'}`
+    ? ` The filled classes on ${join(staleFilled)} were made under another coordinate system or up axis, so Analyse leaves out every class on ${those}, the file's own included.${stop ? '' : ' Where the Classes page offers Restore earlier classes, press it, then Fill unclassified points.'}`
     : '';
   const stopNote = stop ? ` ${stop}` : '';
   const more = notes.length - NOTICE_REFUSALS;

@@ -229,7 +229,7 @@ export const FRESHNESS_REFUSALS: Record<Exclude<FreshnessBreach, null>, string> 
     + 'written: the surface was built from the previous classes and the export '
     + 'would present it as current. Re-run Analyse to export it.',
   frame:
-    'The coordinate reference system changed after this terrain analysis ran, so '
+    'The coordinate reference system or up axis changed after this terrain analysis ran, so '
     + 'nothing was written: the surface was computed in the previous frame and '
     + 'the export would label it with the new one. Re-run Analyse to export it.',
   clip:
@@ -250,7 +250,7 @@ export const FRESHNESS_STANDING: Record<Exclude<FreshnessBreach, null>, string> 
     'The classification changed after this terrain analysis ran. The surface was '
     + 'built from the previous classes, so its exports are unavailable until Analyse is run again.',
   frame:
-    'The coordinate reference system changed after this terrain analysis ran. The '
+    'The coordinate reference system or up axis changed after this terrain analysis ran. The '
     + 'surface was computed in the previous frame, so its exports are unavailable until Analyse is run again.',
   clip:
     'The clip box changed after this terrain analysis ran. The surface covers the '

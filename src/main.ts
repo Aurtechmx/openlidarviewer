@@ -729,7 +729,7 @@ function showInstantAnswer(scanLabel: string): void {
     scanLabel, priorScanLabel: _lastInstantScanLabel,
     crsKnown: crsIsKnown(crsService.current()), localFrameName: declaredLocalFrameName(crsService.current()),
   });
-  _lastInstantScanLabel = scanLabel; const up = crsCoordinator.newScanUpAxis(); if (!answer) { if (up) showLassoToast(up.text, up); return; } // two scans that cannot support a comparison get no prompt
+  _lastInstantScanLabel = scanLabel; const up = crsCoordinator.newScanUpAxis(); if (!answer || (up && isPhone())) { if (up) showLassoToast(up.text, up); return; } // two scans that cannot support a comparison get no prompt; a phone has room for one message beside an open sheet
   showLassoToast(up ? `${up.text} ${answer.message}` : answer.message, [{
     label: answer.actionLabel,
     onClick: () => {
@@ -2348,7 +2348,7 @@ let toolLauncherFilling = false; async function fillToolLauncher(): Promise<void
 const routeCoordinator = createScanRouteCoordinator({
   routing,
   geometry: {
-    gatherForRouting: (maxPoints) => viewer.gatherTerrainPositions(maxPoints), declineReason: () => viewer.terrainGatherDecline, leftOut: () => reportScanLeftOut(viewer, scans.activeExportTargetId(), layers), sourceOf: (id) => viewer.getCloud(id) ?? (viewer.streamingCloud?.id === id ? viewer.streamingCloud : null), ownSource: () => ((id) => (id ? viewer.getCloud(id) ?? (viewer.streamingCloud?.id === id ? viewer.streamingCloud : null) : null))(scans.activeExportTargetId()), gatherKey: () => [...viewer.clouds(), viewer.streamingCloud?.id ?? ''].filter((id) => id && viewer.gatherReads(id)).join('|'), // why the gather declined the frame or leaves the scan out (hidden, isolated away, locked), for an empty report
+    gatherForRouting: (maxPoints) => viewer.gatherTerrainPositions(maxPoints), declineReason: () => viewer.terrainGatherDecline, leftOut: () => reportScanLeftOut(viewer, scans.activeExportTargetId(), layers), sourceOf: (id) => viewer.getCloud(id) ?? (viewer.streamingCloud?.id === id ? viewer.streamingCloud : null), ownSource: () => ((id) => (id ? viewer.getCloud(id) ?? (viewer.streamingCloud?.id === id ? viewer.streamingCloud : null) : null))(scans.activeExportTargetId()), gatherKey: () => [...viewer.clouds(), viewer.streamingCloud?.id ?? ''].filter((id) => id && viewer.gatherReads(id)).map((id) => (viewer.layerUp?.(id)?.[2] === 1 ? `${id}:z` : id)).join('|'), // why the gather declined the frame or leaves the scan out (hidden, isolated away, locked), for an empty report
     residentPointTotal: () => (viewer.streamingCloud ? scans.activeCloud()?.pointCount : null) ?? viewer.residentPointTotal(),
     // A stream open alone carries its colours in the streamed nodes. Beside
     // loaded scans the report is of the active one, so its colours are asked.

@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { dropBytes } from './geomFixtures';
-import { gotoSettled, openToolPage, reloadSettled, showWorkspaceMode, waitForLoadIdle } from './helpers';
+import { bringPhoneToastForward, gotoSettled, openToolPage, reloadSettled, showWorkspaceMode, waitForLoadIdle } from './helpers';
 
 /**
  * A PLY with no coordinate system does not state which axis is up. A room
@@ -102,6 +102,34 @@ test('a Z-up room with no coordinate system is measured along Z, and the axis ca
   await (await axisPicker(page)).selectOption('');
   await expect.poll(() => upAxis(page)).toEqual(Z_UP);
   await heightIs(page, /^2\.5/);
+});
+
+test('the space report of a room is measured again when its up axis changes', async ({ page }) => {
+  test.slow();
+  await gotoSettled(page, '/?test=1');
+  await open(page, roomPly('z'), 'room.ply');
+  const figures = () => page.locator('.olv-object-panel .olv-object-body').evaluate((e) => e.textContent ?? '');
+  const height = async () => /Dimensions \(L×W×H\)[\d.]+ × [\d.]+ × ([\d.]+)/.exec(await figures())?.[1];
+  await expect.poll(height, { timeout: 20_000 }).toBe('2.80');
+  const read = await figures();
+  await (await axisPicker(page)).selectOption('y');
+  await expect.poll(height, { timeout: 20_000 }).toBe('9.93');
+  await (await axisPicker(page)).selectOption('');
+  await expect.poll(figures, { timeout: 20_000 }).toBe(read);
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('the up axis notice shows alone, with its one button', async ({ page }) => {
+    await gotoSettled(page, '/?test=1');
+    await open(page, roomPly('z'), 'room.ply');
+    await bringPhoneToastForward(page);
+    const toast = page.locator('.olv-lasso-toast.olv-visible');
+    await expect(toast).toContainText('Up axis read from the points: Z.');
+    await expect(toast).not.toContainText('ready');
+    await expect(toast.locator('.olv-lasso-toast-action')).toHaveText(['Use Y up']);
+  });
 });
 
 test('a Y-up room opens Y up without a notice', async ({ page }) => {

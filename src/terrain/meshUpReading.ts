@@ -8,7 +8,9 @@
  *
  * - Level surfaces. Floors, ceilings and flat ground put many points at a few
  *   heights, however the scan is turned about the vertical. The share of points
- *   in the four fullest of the height bins is compared between Y and Z.
+ *   in the four fullest of the height bins is compared between Y and Z. X is
+ *   never up and is the control: a trunk, a pole or a column has as many points
+ *   at a few X values as at a few Y values, and neither is a level surface.
  * - Ground. The axis whose lowest surface is a wide, flat, single sheet
  *   (`upAxisScores`), or else the axis along which the scan is thin, as open
  *   ground is. This settles sloped terrain and objects on a base.
@@ -27,7 +29,7 @@ const MAX_SAMPLES = 60_000;
 const MIN_POINTS = 200;
 /** Height bins across the smallest extent of the scan. */
 const BINS = 40;
-/** The share of points the fullest bins must hold, and by what factor over the other axis. */
+/** The share of points the fullest bins must hold, and by what factor over both other axes. */
 const LEVEL_SHARE = 0.18;
 const LEVEL_RATIO = 1.5;
 /** The ground score that counts, and its lead over the other axis. */
@@ -68,9 +70,8 @@ export function readMeshUp(positions: Float32Array): 'y' | 'z' | null {
   if (axes.some((a) => a.values.length < MIN_POINTS)) return null;
   const smallest = Math.min(...axes.map((a) => a.extent).filter((e) => e > 0));
   if (!Number.isFinite(smallest)) return null;
-  const y = levelShare(axes[1].values, smallest / BINS);
-  const z = levelShare(axes[2].values, smallest / BINS);
-  const level = z >= LEVEL_SHARE && z >= LEVEL_RATIO * y ? 'z' : y >= LEVEL_SHARE && y >= LEVEL_RATIO * z ? 'y' : null;
+  const [x, y, z] = axes.map((a) => levelShare(a.values, smallest / BINS));
+  const level = z >= LEVEL_SHARE && z >= LEVEL_RATIO * Math.max(x, y) ? 'z' : y >= LEVEL_SHARE && y >= LEVEL_RATIO * Math.max(x, z) ? 'y' : null;
   const [, sy, sz] = upAxisScores(positions, n, stride, 64);
   const [ex, ey, ez] = axes.map((a) => a.extent);
   const thin = ez <= THIN * Math.min(ex, ey) ? 'z' : ey <= THIN * Math.min(ex, ez) ? 'y' : null;

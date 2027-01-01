@@ -20,6 +20,7 @@ import {
   replaceWaitingSessions,
   takePendingSessionRestore,
 } from '../src/app/pendingSessionRestore';
+import { setCloudUpResolver } from '../src/render/layerUpRegistry';
 import { activateCommittedStreamingCloud, type OpenStreamingDeps } from '../src/app/openStreaming';
 import type { Viewer } from '../src/render/Viewer';
 import type { Measurement } from '../src/render/measure/types';
@@ -285,6 +286,18 @@ describe('an offered session refused on a scan the user did not pick', () => {
     confirm.mockResolvedValue(true);
     expect(await s.offer()).toBe(true);
     expect(s.loadMeasurements).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks about the source with heights along the axis the open scan is read along', async () => {
+    const confirm = vi.fn(async (_req: { readonly upAxis: 'y' | 'z' }) => false);
+    const s = scene({ sourceIdentity: { digest: async () => ({ sha256: null, note: 'not computed' }), hashForSave: async () => null, confirm } });
+    s.open(X);
+    for (const axis of ['z', 'y'] as const) {
+      setCloudUpResolver(() => (axis === 'z' ? [0, 0, 1] : [0, 1, 0]));
+      await s.drop(sessionFor(X));
+      expect(confirm.mock.calls.at(-1)![0].upAxis).toBe(axis);
+    }
+    setCloudUpResolver(null);
   });
 
   it('is kept quietly when the active scan changes during the offer, and offered to the next scan', async () => {

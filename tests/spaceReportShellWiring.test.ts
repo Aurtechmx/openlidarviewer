@@ -28,6 +28,7 @@ type FakeViewer = {
   getCloud: (id: string) => object | undefined;
   streamingCloud: { id: string } | null;
   gatherReads: (id: string) => boolean;
+  layerUp?: (id: string) => number[] | null;
 };
 const evalPort = (expr: string, viewer: FakeViewer, active: string | null): (() => unknown) =>
   // eslint-disable-next-line @typescript-eslint/no-implied-eval
@@ -52,6 +53,18 @@ describe('main.ts wires the space report geometry port', () => {
     expect(gatherKey()).toBe('east|copc');
     read.delete('copc');
     read.add('west');
+  });
+
+  it('gatherKey changes when the up axis of a layer it reads changes, so the report is measured again', () => {
+    const up: Record<string, number[]> = { west: [0, 1, 0], east: [0, 0, 1] };
+    const gatherKey = evalPort(port('gatherKey', '//'), { ...viewer, layerUp: (id) => up[id] ?? null }, 'east');
+    const before = gatherKey();
+    expect(gatherKey()).toBe(before);
+    up.east = [0, 1, 0];
+    const after = gatherKey();
+    expect(after).not.toBe(before);
+    up.east = [0, 0, 1];
+    expect(gatherKey()).toBe(before);
   });
 
   it('sourceOf gives a layer by id, or the stream for its id', () => {
