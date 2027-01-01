@@ -187,10 +187,11 @@ test.describe('a measurement keeps the up axis of the layer it was taken on', ()
  * a point 100 m above its south-west corner. The loader recentres about the
  * floored minimum (500000, 4000000, 100), so that corner is local (0, 0, 0),
  * the point above it (0, 0, 100) and the grid point 100 m north (0, 100, 0).
+ * 122 points are too few to read an up axis from, so the format's rule applies.
  */
 function surveyPly(): Uint8Array {
   const rows: string[] = [];
-  for (let i = 0; i <= 20; i++) for (let j = 0; j <= 20; j++) rows.push(`${500000 + i * 5} ${4000000 + j * 5} 100`);
+  for (let i = 0; i <= 10; i++) for (let j = 0; j <= 10; j++) rows.push(`${500000 + i * 10} ${4000000 + j * 10} 100`);
   rows.push('500000 4000000 200');
   const head = `ply\nformat ascii 1.0\nelement vertex ${rows.length}\nproperty double x\nproperty double y\nproperty double z\nend_header\n`;
   return new TextEncoder().encode(head + rows.join('\n') + '\n');
@@ -223,7 +224,7 @@ test.describe('a PLY under a projected CRS measures, exports and navigates along
     let v = await values(page);
     expect(v[0]).toMatch(/^0(\.0+)?\b/);
     expect(v[1]).toMatch(/^100(\.0+)?\b/);
-    await expect.poll(async () => (await layerRows(page))['Up axis']).toMatch(/^Y up \(PLY with no coordinate system is read Y-up/);
+    await expect.poll(async () => (await layerRows(page))['Up axis']).toMatch(/^Y up \(the points do not show it clearly/);
 
     await assignCrs(page, '32613');
     await expect.poll(() => sceneUp(page)).toEqual(Z_UP);
@@ -285,7 +286,7 @@ test.describe('a PLY under a projected CRS measures, exports and navigates along
     await page.goto('/?test=1');
     await dropBytes(page, surveyPly(), 'survey.ply');
     await expect(page.locator('.olv-empty')).toBeHidden({ timeout: 30_000 });
-    await expect.poll(async () => (await layerRows(page).catch(() => ({} as Record<string, string>)))['Up axis'], { timeout: 30_000 }).toMatch(/^Y up \(PLY with no coordinate system/);
+    await expect.poll(async () => (await layerRows(page).catch(() => ({} as Record<string, string>)))['Up axis'], { timeout: 30_000 }).toMatch(/^Y up \(the points do not show it clearly/);
     // Reachable with a tap: the Data page's Layer Health entry opens the card.
     await showWorkspaceMode(page, 'data');
     await page.getByRole('button', { name: /^Layer Health/ }).click();
@@ -293,7 +294,7 @@ test.describe('a PLY under a projected CRS measures, exports and navigates along
     const row = page.locator('.olv-layerhealth-row', { hasText: 'Up axis' }).first();
     await row.scrollIntoViewIfNeeded();
     await expect(row).toBeVisible();
-    await expect(row).toContainText('Y up (PLY with no coordinate system is read Y-up');
+    await expect(row).toContainText('Y up (the points do not show it clearly');
   });
 });
 
@@ -377,7 +378,7 @@ test.describe('the elevation filter follows a layer whose up axis moves', () => 
     await assignCrs(page, '32613');
     await expect.poll(() => sceneUp(page)).toEqual(Z_UP);
     // The window is gone, the control is re-seeded along Z, and the user is told.
-    await expect(page.getByText("Elevation filter cleared: a layer's up axis changed with its coordinate system")).toBeVisible();
+    await expect(page.getByText("Elevation filter cleared: a layer's up axis changed")).toBeVisible();
     await expect(page.locator('.olv-filter-active')).toHaveCount(0);
     await expect(min).toHaveValue('100');
     await expect(max).toHaveValue('200');

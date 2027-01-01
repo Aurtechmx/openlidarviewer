@@ -31,6 +31,7 @@
  * (see `docs/architecture/architecture-map.md`).
  */
 
+import { meshUpOf, type MeshUpSource } from '../model/meshUp';
 import { singleLine } from '../export/safeText';
 import { scanReportOrientation, scanReportPaper } from '../export/scanReportOrientation';
 import { sheetStyle } from '../render/measure/mapSheetExportOptions';
@@ -212,7 +213,7 @@ export function sourceElevationRange(
  * height, density or elevation, and carries the reason instead.
  */
 export function staticScanExtent(
-  cloud: Pick<PointCloud, 'sourceFormat' | 'sourceOrigin'>,
+  cloud: Pick<PointCloud, 'sourceFormat' | 'sourceOrigin'> & MeshUpSource,
   crs: ResolvedCrs | null,
   fileN: number | null,
   bounds: { readonly min: readonly number[]; readonly max: readonly number[] },
@@ -222,7 +223,7 @@ export function staticScanExtent(
   upAxisRefusal: string | undefined;
 } {
   const ctx = spatialContextFrom(crs);
-  const upFrame = layerUpFrameFromContext(cloud.sourceFormat, ctx);
+  const upFrame = layerUpFrameFromContext(cloud.sourceFormat, ctx, meshUpOf(cloud));
   const upAxisRefusal = upFrameRefusal(upFrame) ?? undefined;
   const zUp = upFrame.ok && upFrame.axis === 'z';
   const b = bounds;

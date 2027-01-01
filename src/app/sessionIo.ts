@@ -19,6 +19,7 @@
  * Part of the v0.6 decomposition (see `docs/architecture/architecture-map.md`).
  */
 
+import type { MeshUpChoice } from '../model/meshUp';
 import { isCopyParent, unsavedCopiesOf, unsavedCopyNotes } from './memoryCopies';
 import { openLayersOf, rememberSessionCredits, restoreSessionCredits } from '../io/sessionCredits';
 import { setJobDetails } from '../model/deliverableFields';
@@ -231,6 +232,8 @@ export interface SessionIoDeps {
    * scans that are actually open and keeps the rest waiting for the next save.
    */
   restoreLayerGroups: (groups: readonly SessionLayerGroup[]) => void;
+  /** Set the up axes a session saved for PLY and OBJ files with no coordinate system. */
+  restoreUpChoices?: (choices: readonly MeshUpChoice[]) => void;
   /** Re-apply the reference plane a session saved. Optional: an older host has none. */
   restoreReferencePlane?: (settings: WorkplaneSettings) => void;
   /** Draw the flight path a session saved, or remove the one held (null). Optional: an older host has none. */
@@ -1275,6 +1278,9 @@ export async function importSession(
         crsNotice = crsNotice ? { ...crsNotice, text: `${crsNotice.text}${clause}` } : { text: clause };
       }
     }
+
+    // Before the measurements load, so each is cut along the axis it was taken on.
+    if (session.upChoices) deps.restoreUpChoices?.(session.upChoices);
 
     // Import-side ownership resolution (#22). Work restored from a session must
     // carry the identity of the layer it belongs to among whatever is open now,

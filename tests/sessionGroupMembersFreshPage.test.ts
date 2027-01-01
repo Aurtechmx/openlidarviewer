@@ -148,7 +148,7 @@ class Page {
   }
 
   saveDeps(): SessionSnapshotDeps {
-    const viewer = { streamingCloud: null, measure: { unitSystem: 'metric', getMeasurements: () => [] }, annotate: { getAnnotations: () => [] } };
+    const viewer = { clouds: () => [], streamingCloud: null, measure: { unitSystem: 'metric', getMeasurements: () => [] }, annotate: { getAnnotations: () => [] } };
     const frame = this.frameOrigin;
     return {
       getViewer: () => viewer as never,

@@ -27,7 +27,7 @@ describe('revised scan with the same filename, point count and bounds', () => {
     const m: Measurement = { id: 'm1', name: 'To recorded return', kind: 'distance', points: [[0,0,0], [4,4,4]] };
     const session = serializeActiveSession(codec, {
       activeCloud: () => original,
-      getViewer: () => ({ measure: { unitSystem: 'metric', getMeasurements: () => [m] },
+      getViewer: () => ({ clouds: () => [], measure: { unitSystem: 'metric', getMeasurements: () => [m] },
         annotate: { getAnnotations: () => [] } }) as unknown as Viewer,
       captureViewState: () => ({}), savedViews: () => [], origin: () => original.sourceOrigin,
       analysedResult: () => null, verticalUnitToMetres: () => null, crs: () => null, layerGroups: () => [], appVersion: '0.7.1',

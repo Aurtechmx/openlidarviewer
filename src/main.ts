@@ -729,8 +729,8 @@ function showInstantAnswer(scanLabel: string): void {
     scanLabel, priorScanLabel: _lastInstantScanLabel,
     crsKnown: crsIsKnown(crsService.current()), localFrameName: declaredLocalFrameName(crsService.current()),
   });
-  _lastInstantScanLabel = scanLabel; if (!answer) return; // two scans that cannot support a comparison get no prompt
-  showLassoToast(answer.message, {
+  _lastInstantScanLabel = scanLabel; const up = crsCoordinator.newScanUpAxis(); if (!answer) { if (up) showLassoToast(up.text, up); return; } // two scans that cannot support a comparison get no prompt
+  showLassoToast(up ? `${up.text} ${answer.message}` : answer.message, [{
     label: answer.actionLabel,
     onClick: () => {
       switch (answer.action) {
@@ -758,7 +758,7 @@ function showInstantAnswer(scanLabel: string): void {
           break;
       }
     },
-  });
+  }, ...(up ? [up] : [])]);
 }
 
 /** `navigator.deviceMemory` in GB, when the browser reports it. */
@@ -2568,7 +2568,7 @@ void viewerLoaded.then(() => {
   // CRS override picker — persists to localStorage via CrsOverrideStore,
   // re-resolves against the active scan, and refreshes the Inspector
   // so the new label + warning state appear immediately.
-  inspector.setOnCrsOverride(crsCoordinator.handleCrsOverride);
+  inspector.setOnCrsOverride(crsCoordinator.handleCrsOverride); inspector.upAxisSection = crsCoordinator.upAxisSection;
 
   // Apply any preferences saved in a previous session, once the GPU backend
   // has initialised (so a saved EDL choice overrides the backend's default
@@ -3118,7 +3118,7 @@ const sessionIoDeps: SessionIoDeps = {
   refreshMeasurePanel,
   refreshAnnotationPanel,
   applyViewState, restoreLayerColors: (layers) => viewStateCoordinator.restoreLayerColors(layers),
-  restoreReferencePlane: (settings) => void inspector.referencePlane?.restore(settings),
+  restoreUpChoices: crsCoordinator.restoreUpChoices, restoreReferencePlane: (settings) => void inspector.referencePlane?.restore(settings),
   restoreFlightPath: (data) => (data ? loadFlightPathWiring().then((m) => { flightPathModule = m; return m.restoreFlightPathFromSession({ viewer, activeScanId: () => scans.activeId, crsService, toast: showLassoToast }, data); }) : flightPathModule?.removeFlightPath()), setCrsOverride: (args) => crsService.setOverride(args), refreshLayerFrames: () => { layerService.refreshCrsFlags(); layerService.applyVisibility(); }, retireSceneState, keepClip: () => layerService.keepClip(), currentCrs: () => crsService.current(), streamCrs: () => streamCrs.current(), classifierFrame: () => crsService.context(),
   showToast: showLassoToast, openScanPicker: () => stage.promptAddDataset(), // synchronous, so a phone keeps the tap's user gesture for the picker
   setDropError: (message) => dropZone.setError(message), confirmReplace: (req) => requestReplace(req), currentViews: () => viewBookmarks.savedViews, onRestored: () => recovery?.onWorkRestored(),

@@ -18,6 +18,7 @@
  * same per-scan resolution (`makePickFrames`).
  */
 
+import { meshUpOf } from '../model/meshUp';
 import type { PointCloud } from '../model/PointCloud';
 import type { ExportCloudCrs } from '../render/exportAdapter';
 import type { PickFrames } from '../render/InspectTool';
@@ -137,7 +138,7 @@ export function makePickFrames(
       if (!c) return undefined;
       const own = once(c, () => {
         const resolved = scanCrsOf(crs, c);
-        return { crs: resolved, upAxis: spatialUpAxisOf(resolveLayerUpFrame({ format: c.sourceFormat, crs: resolved })) };
+        return { crs: resolved, upAxis: spatialUpAxisOf(resolveLayerUpFrame({ format: c.sourceFormat, crs: resolved, ...meshUpOf(c) })) };
       });
       return { origin: drawnFrom(viewer, layerId) ?? c.origin, ...own };
     },

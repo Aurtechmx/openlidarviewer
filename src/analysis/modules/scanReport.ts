@@ -1,3 +1,4 @@
+import { meshUpOf } from '../../model/meshUp';
 import type { AnalysisModule, AnalysisResult, AnalysisRow, RunOptions } from '../ModuleApi';
 import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, countAttributeInvalid, type PointCloud } from '../../model/PointCloud';
 import { sourcePositions } from '../../model/pointFrames';
@@ -276,7 +277,7 @@ export const scanReport: AnalysisModule = {
     // georeferenced PLY's height into "Depth" and computed density and spacing
     // over a vertical cross-section. A frame with no up axis (glTF under a CRS)
     // withholds every axis-dependent figure with the reason; Width is X for all.
-    const upFrame = layerUpFrameFromContext(cloud.sourceFormat, ctx);
+    const upFrame = layerUpFrameFromContext(cloud.sourceFormat, ctx, meshUpOf(cloud));
     const upRefusal = upFrameRefusal(upFrame);
     const zUp = upFrame.ok && upFrame.axis === 'z';
     const spanX = maxX - minX, spanY = maxY - minY, spanZ = maxZ - minZ;

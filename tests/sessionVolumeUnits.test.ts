@@ -36,6 +36,7 @@ const frame = (unitToMetres: number, verticalUnitToMetres: number | null = null)
 function saveUnder(ms: Measurement[], f: MeasureUnitFrame): string {
   const deps = {
     getViewer: () => ({
+      clouds: () => [],
       streamingCloud: null,
       measure: { unitSystem: 'metric', getMeasurements: () => ms, unitFrameOf: () => f },
       annotate: { getAnnotations: () => [] },

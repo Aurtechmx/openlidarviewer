@@ -782,6 +782,15 @@ function axisMetrics(
   };
 }
 
+/** How well each stored axis [x, y, z] reads as up; higher is better. */
+export function upAxisScores(positions: Float32Array | ReadonlyArray<number>, n: number, stride: number, gridN: number): number[] {
+  return ASSIGN.map(([v, h1, h2]) => {
+    const ff = floorFieldForAxis(positions, n, stride, gridN, v, h1, h2);
+    const enc = enclosureForAxis(positions, n, stride, v);
+    return ff.score + ENCLOSURE_HINT_WEIGHT * enc.score - OVERHANG_PENALTY * ff.overhang - WALL_AS_FLOOR_PENALTY * ff.wallFrac;
+  });
+}
+
 /** Classify a scan's shape from its point geometry (+ optional classification). */
 export function classifyScanShape(
   positions: Float32Array | ReadonlyArray<number>,
@@ -811,17 +820,7 @@ export function classifyScanShape(
   if (params.verticalAxis) {
     upIdx = params.verticalAxis === 'y' ? 1 : 2;
   } else {
-    const scores = new Array<number>(3);
-    for (let a = 0; a < 3; a++) {
-      const [v, h1, h2] = ASSIGN[a];
-      const ff = floorFieldForAxis(positions, n, stride, gridN, v, h1, h2);
-      const enc = enclosureForAxis(positions, n, stride, v);
-      scores[a] =
-        ff.score +
-        ENCLOSURE_HINT_WEIGHT * enc.score -
-        OVERHANG_PENALTY * ff.overhang -
-        WALL_AS_FLOOR_PENALTY * ff.wallFrac;
-    }
+    const scores = upAxisScores(positions, n, stride, gridN);
     const zScore = scores[2];
     // Multiplicative margin only makes sense above zero; below it, fall back
     // to an absolute gap. Ties (e.g. a perfect cube) stay with z — the old

@@ -420,6 +420,7 @@ Files you open from your device are read and rendered in your browser and are no
 |---|---|---|
 | A measurement dot is red, or the number is faded | An endpoint is not on real data, or the coordinate system makes the figure unreliable. | Click the dot to see which, then move the endpoint or set the coordinate system. |
 | Lengths do not look like metres, and dots are yellow | The scan has no coordinate system. glTF, GLB and E57 open in metres, as their specifications state. | For a PLY or OBJ phone scan, choose Local coordinates in metres or feet in the Inspector. |
+| A PLY or OBJ scan lies on its side, or its heights look wrong | The file does not state which axis is up, and the points were read wrongly or do not show it. | Open Coordinate system in the right rail and set Up axis to Y up or Z up. |
 | "No value to report" | The figure was withheld. | Read the reason; see *When there is no number*. |
 | A text file's header is refused | The column names are ambiguous, state feet without saying which foot, or mix units. | Name US survey feet `usft` on all three columns, or convert the values to metres and name the columns x, y and z. |
 | Coverage and Confidence are greyed out | No terrain run yet. | Run terrain analysis. |

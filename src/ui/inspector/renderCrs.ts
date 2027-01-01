@@ -14,6 +14,7 @@
  * imports this module, then calls `renderCrs` once the chunk resolves.
  */
 
+import type { UpAxisSection } from '../../app/upAxisControl';
 import { el } from '../dom';
 import { CRS_RECORDS_NOT_READ, unitColumnsWords, type ResolvedCrs } from '../../geo/CoordinateTypes';
 import { listCrsEntriesByRegion, getCrsEntry } from '../../geo/CrsRegistry';
@@ -42,6 +43,8 @@ export function renderCrs(
   saved?: 'saved' | 'pending' | 'session' | 'unsaved' | null,
   /** Part of the file's header records could not be read, so `c` may miss what they declare. */
   recordsNotRead = false,
+  /** The up axis of a PLY or OBJ with no coordinate system, and how to change it. */
+  up: UpAxisSection | null = null,
 ): void {
   body.replaceChildren();
 
@@ -235,4 +238,24 @@ export function renderCrs(
     el('label', { className: 'olv-crs-picker-label', text: 'Override' }),
     select,
   );
+  if (up) body.append(...upAxisPicker(up));
+}
+
+/** The up axis picker: read from the points, or set by hand. */
+function upAxisPicker(up: UpAxisSection): HTMLElement[] {
+  const select = el('select', {
+    className: 'olv-crs-select olv-crs-up',
+    ariaLabel: 'Up axis',
+    tip: 'Which stored axis is up. Heights, slopes, profiles, boxes, volumes, terrain and the space report follow it.',
+  }) as HTMLSelectElement;
+  const read = up.reading === 'y' || up.reading === 'z' ? `From the points: ${up.reading.toUpperCase()} up` : 'Not clear from the points: Y up';
+  for (const [value, text] of [['', read], ['y', 'Y up'], ['z', 'Z up']]) {
+    const opt = document.createElement('option');
+    opt.value = value!;
+    opt.textContent = text!;
+    opt.selected = value === (up.chosen ?? '');
+    select.append(opt);
+  }
+  select.addEventListener('change', () => up.choose(select.value === 'y' || select.value === 'z' ? select.value : null));
+  return [el('label', { className: 'olv-crs-picker-label', text: 'Up axis' }), select];
 }

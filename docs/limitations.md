@@ -971,8 +971,14 @@ can be counted in several.
 The converter rotates a local Y-up model to Z-up only when you tick that option.
 A PLY or OBJ under a CRS is assumed to store easting, northing and height in X,
 Y and Z. A glTF or GLB under a CRS is not analysed or measured until its axes
-are reconciled. A local Z-up PLY with no CRS is measured along Y until a CRS is
-assigned. Layers with different up axes are not analysed together.
+are reconciled. Layers with different up axes are not analysed together.
+
+The up axis of a PLY or OBJ with no CRS is read from its points: from the floors,
+ceilings and flat ground they show, or from the axis along which the scan is thin.
+A wall scanned without ground has the layout of flat ground, so it can be read on
+its side. A smooth object, a room about as high as it is wide, or a narrow
+corridor square to the axes can stay unclear, and Y is then used. Fewer than 200
+points are not read. Set the axis under Coordinate system when it is wrong.
 
 #### Vertical CRS in rasters
 

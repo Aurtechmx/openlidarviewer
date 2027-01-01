@@ -24,6 +24,7 @@
  * than the loader kept, so the loader's values are used unchanged.
  */
 
+import { withUpReading } from '../terrain/meshUpReading';
 import { parse } from '@loaders.gl/core';
 import { PLYLoader } from '@loaders.gl/ply';
 import { LOCAL_ONLY_LOADER_OPTIONS } from './loaderConfig';
@@ -798,8 +799,9 @@ export async function loadPly(buffer: ArrayBuffer, name = 'cloud.ply'): Promise<
   if (step) metadata = { ...metadata, sourceFloat32: step };
   for (const w of [...fields.warnings, plyNotKeptWarning(inventory.notKept)]) metadata = withLoadWarning(metadata, w);
 
+  const positions = clean.positions;
   return new PointCloud({
-    positions: clean.positions,
+    positions,
     colors: clean.attributes.colors,
     rgb16: clean.attributes.rgb16,
     normals: clean.attributes.normals,
@@ -811,6 +813,6 @@ export async function loadPly(buffer: ArrayBuffer, name = 'cloud.ply'): Promise<
     origin: clean.origin,
     sourceFormat: 'ply',
     name,
-    metadata: withLoadWarning(metadata, clean.warning),
+    metadata: withUpReading(positions, withLoadWarning(metadata, clean.warning)),
   });
 }

@@ -20,10 +20,11 @@
  *   with the reason.
  * - A glTF or GLB with no CRS is Y-up by specification. A reading of the
  *   point layout does not change that: a wall stored Y-up is still Y-up.
- * - A PLY or OBJ with no CRS has no specified axis: when the caller read the up
- *   axis from the point layout (the terrain gather) that reading is used
- *   (`detected`); otherwise it is read Y-up by the app's stated rule for those
- *   formats (`explicit`).
+ * - A PLY or OBJ with no CRS has no specified axis. The user's choice is used
+ *   (`chosen`), else what the points show (`detected`), which the loader reads
+ *   (`terrain/meshUpReading.ts`). When they show no axis clearly it is read
+ *   Y-up, the app's stated rule for those formats (`explicit`). Callers pass
+ *   both facts with `meshUpOf(cloud)` (`model/meshUp.ts`).
  *
  * Nothing here moves a coordinate. Pure: no DOM, no three.js.
  */
@@ -38,11 +39,11 @@ import type { SpatialContext, SpatialUpAxis } from '../SpatialContext';
 export type LayerUpAxis = 'z' | 'y';
 
 /**
- * What settled the axis: the format's specification, the layer's CRS, a reading
- * of the point layout, the app's explicit rule for a mesh format with no CRS,
+ * What settled the axis: the format's specification, the layer's CRS, the
+ * user's choice, a reading of the point layout, the app's explicit rule for a mesh format with no CRS,
  * or nothing (a conflict; see {@link LayerUpFrame}).
  */
-export type LayerUpBasis = 'specification' | 'crs' | 'detected' | 'explicit' | 'unresolved';
+export type LayerUpBasis = 'specification' | 'crs' | 'chosen' | 'detected' | 'explicit' | 'unresolved';
 
 export type LayerUpFrame =
   | { readonly ok: true; readonly axis: LayerUpAxis; readonly basis: Exclude<LayerUpBasis, 'unresolved'> }
@@ -75,6 +76,8 @@ export interface LayerUpFrameInput {
    * its format or its CRS.
    */
   readonly detected?: LayerUpAxis;
+  /** The axis the user chose. Used where `detected` is, and wins over it. */
+  readonly chosen?: LayerUpAxis;
 }
 
 /**
@@ -132,6 +135,7 @@ export function resolveLayerUpFrame(input: LayerUpFrameInput): LayerUpFrame {
     return { ok: true, axis: 'z', basis: 'crs' };
   }
   if (isYUpBySpec(format)) return { ok: true, axis: 'y', basis: 'specification' };
+  if (input.chosen) return { ok: true, axis: input.chosen, basis: 'chosen' };
   if (input.detected) return { ok: true, axis: input.detected, basis: 'detected' };
   return { ok: true, axis: 'y', basis: 'explicit' };
 }
@@ -146,8 +150,8 @@ export function layerCrsFromContext(ctx: SpatialContext): LayerCrs {
 }
 
 /** A layer's up frame from its format and the spatial context resolved for it. */
-export function layerUpFrameFromContext(format: SourceFormat, ctx: SpatialContext): LayerUpFrame {
-  return resolveLayerUpFrame({ format, crs: layerCrsFromContext(ctx) });
+export function layerUpFrameFromContext(format: SourceFormat, ctx: SpatialContext, mesh: Pick<LayerUpFrameInput, 'detected' | 'chosen'> = {}): LayerUpFrame {
+  return resolveLayerUpFrame({ format, crs: layerCrsFromContext(ctx), ...mesh });
 }
 
 /** The up vector a layer is drawn, navigated and measured along. */
@@ -182,7 +186,9 @@ export function describeLayerUpFrame(frame: LayerUpFrame, format: SourceFormat):
       return `${axis} up (coordinate system: X, Y, Z read as easting, northing, height)`;
     case 'detected':
       return `${axis} up (read from the point layout; no coordinate system)`;
+    case 'chosen':
+      return `${axis} up (your choice; no coordinate system)`;
     case 'explicit':
-      return `${axis} up (${name} with no coordinate system is read Y-up; assign a CRS if X, Y, Z are easting, northing, height)`;
+      return `${axis} up (the points do not show it clearly, and ${name} with no coordinate system is then read Y-up; choose the axis under Coordinate system)`;
   }
 }

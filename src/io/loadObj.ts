@@ -23,6 +23,7 @@
  * colour unavailable, never black.
  */
 
+import { withUpReading } from '../terrain/meshUpReading';
 import { parse } from '@loaders.gl/core';
 import { OBJLoader } from '@loaders.gl/obj';
 import { LOCAL_ONLY_LOADER_OPTIONS } from './loaderConfig';
@@ -228,13 +229,14 @@ export async function loadObj(buffer: ArrayBuffer, name = 'cloud.obj'): Promise<
     stated.length > 0 ? statedFloat32Step(stated, null, largestCoordinates(global)) : undefined,
   );
 
+  const positions = clean.positions;
   return new PointCloud({
-    positions: clean.positions,
+    positions,
     ...(clean.attributes.colors ? { colors: clean.attributes.colors } : {}),
     ...(clean.attributes.attributeInvalid ? { attributeInvalid: clean.attributes.attributeInvalid } : {}),
     origin: clean.origin,
     sourceFormat: 'obj',
     name,
-    metadata: withLoadWarning(sourceFloat32 ? { sourceFloat32 } : undefined, clean.warning),
+    metadata: withUpReading(positions, withLoadWarning(sourceFloat32 ? { sourceFloat32 } : undefined, clean.warning)),
   });
 }

@@ -122,6 +122,7 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 
 ### Fixed
 
+- A PLY or OBJ with no coordinate system that stores height in Z is measured, drawn and navigated along Z. The up axis is read from the points, a message names it when the file opens, and Up axis under Coordinate system changes it. A saved session keeps the choice. v0.7.2 measured and navigated every such file along Y, so heights, slopes, profiles and volumes of a Z-up one were wrong.
 - The traced floor plan of a round room, or of a room turned away from the scan's axes, could lose most of its walls and give too small an overall size. The plan keeps more of the traced walls, and the size covers them.
 - After Save session first, Close scan asks you to check that the file arrived before it discards the work. Replacing the open scan does the same. In v0.7.2 a blocked download lost the work.
 - Closing or replacing a scan asks first when a measurement is still being drawn. v0.7.2 discarded it without asking.

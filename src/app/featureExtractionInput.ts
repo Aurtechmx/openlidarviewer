@@ -24,6 +24,7 @@
  * nothing to extract and the launcher should not appear.
  */
 
+import { meshUpOf } from '../model/meshUp';
 import { isLinearUnitKnown } from '../geo/CoordinateTypes';
 import { mercatorGridOfCrs } from '../geo/CrsValidation';
 import type { PointCloud } from '../model/PointCloud';
@@ -147,7 +148,7 @@ export function buildFeatureExtractionInput(
   upFrame?: LayerUpFrame | null,
 ): FeatureExtractionInput | null {
   if (!cloud) return null;
-  const frame = upFrame ?? resolveLayerUpFrame({ format: cloud.sourceFormat, crs: cloud.metadata?.crs });
+  const frame = upFrame ?? resolveLayerUpFrame({ format: cloud.sourceFormat, crs: cloud.metadata?.crs, ...meshUpOf(cloud) });
   if (!frame.ok) return null;
   // A derived classification computed under a frame that has since changed is
   // withheld from the terrain gather; it was still read here, so building and

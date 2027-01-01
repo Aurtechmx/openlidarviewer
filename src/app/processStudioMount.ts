@@ -26,6 +26,7 @@
  * stay the model's: nothing here decides.
  */
 
+import { meshUpOf, type MeshUpSource } from '../model/meshUp';
 import { classifyLoadError, reportChunkFailure } from './staleChunkReload';
 import { ProcessStudioPanel, type ProcessStudioPanelOptions } from '../ui/ProcessStudioPanel';
 import { deriveScanFacts } from '../process/scanFacts';
@@ -739,7 +740,7 @@ export function createProcessStudioFromShell(shell: ProcessStudioShell): Mounted
     getActiveCloudData: () => {
       const cloud = shell.getActiveCloud();
       if (!cloud?.positions) return null;
-      const upAxis = cloud.sourceFormat ? spatialUpAxisOf(resolveLayerUpFrame({ format: cloud.sourceFormat, crs: shell.crsService.current() })) : 'unknown';
+      const upAxis = cloud.sourceFormat ? spatialUpAxisOf(resolveLayerUpFrame({ format: cloud.sourceFormat, crs: shell.crsService.current(), ...meshUpOf(cloud as MeshUpSource) })) : 'unknown';
       const cut = truncationOf(cloud);
       return { positions: cloud.positions, declaredPointCount: cloud.declaredPointCount ?? null, truncated: cut !== null, ...(cut ? { readPointCount: cut.read } : {}), upAxis, ...(cloud.classificationFlags ? { classificationFlags: cloud.classificationFlags } : {}) };
     },

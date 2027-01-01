@@ -452,7 +452,7 @@ describe('the session and every export of a streamed scan agree on the records t
     const ms = [retired, current];
     const session = parseSession(serializeActiveSession(sessionIo, {
       getViewer: () => ({
-        streamingCloud: { name: 'new.copc.laz', sourcePointCount: 10, dataBounds: () => [0, 0, 0, 1, 1, 1], crs: () => null },
+        clouds: () => [], streamingCloud: { name: 'new.copc.laz', sourcePointCount: 10, dataBounds: () => [0, 0, 0, 1, 1, 1], crs: () => null },
         measure: { unitSystem: 'metric', getMeasurements: () => ms },
         annotate: { getAnnotations: () => [] },
       }) as never,
@@ -512,7 +512,7 @@ describe('the session serializer and work from a retired scan', () => {
 
   function snapshotDeps(measurements: unknown[], annotations: unknown[], onWithheld?: (m: string) => void): SessionSnapshotDeps {
     const viewer = {
-      streamingCloud: { name: 'new.copc.laz', sourcePointCount: 10, dataBounds: () => [0, 0, 0, 1, 1, 1], crs: () => null },
+      clouds: () => [], streamingCloud: { name: 'new.copc.laz', sourcePointCount: 10, dataBounds: () => [0, 0, 0, 1, 1, 1], crs: () => null },
       measure: { unitSystem: 'metric', getMeasurements: () => measurements },
       annotate: { getAnnotations: () => annotations },
     };

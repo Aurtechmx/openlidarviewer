@@ -21,6 +21,7 @@
  * axis-dependent figure with the reason.
  */
 
+import { meshUpOf } from '../model/meshUp';
 import type { PointCloud } from '../model/PointCloud';
 import type { StreamingSource } from '../render/streaming/StreamingSource';
 import type { MeasureController } from '../render/measure/MeasureController';
@@ -109,7 +110,7 @@ export function bindMeasureUnitFrames(measure: MeasureController, src: LayerUnit
       const context = active ? src.crs.context() : spatialContextFrom(resolved ?? null);
       if (c || active) {
         const up = c ? measureUpFieldsOf(resolveLayerUpFrame({
-          format: c.sourceFormat, crs: resolved === undefined ? layerCrsFromContext(context) : resolved,
+          format: c.sourceFormat, crs: resolved === undefined ? layerCrsFromContext(context) : resolved, ...meshUpOf(c),
         })) : {};
         out = { ...measureUnitFrameOf(context, resolved?.wkt, resolved), ...up, horizontalIdentity: measurementHorizontalIdentity(resolved), verticalIdentity: measurementVerticalIdentity(resolved) };
       }

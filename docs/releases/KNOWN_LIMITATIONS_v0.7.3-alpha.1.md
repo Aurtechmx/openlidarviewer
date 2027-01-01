@@ -143,6 +143,14 @@ scan, a projected CRS with neither a projection definition in OLV nor a WKT
 whose projection OLV reads, a unit in the file that contradicts the EPSG code,
 or a place that cannot be in the UTM zone gets no figure, with the reason.
 
+### Up axis of PLY and OBJ files
+
+A PLY or OBJ with no coordinate system does not state which axis is up, so OLV
+reads it from the points. A wall scanned without ground can be read on its side.
+A smooth object or a narrow corridor can stay unclear, and Y is then used. Check
+the Up axis row of Layer Health before you measure, and set the axis under
+Coordinate system when it is wrong.
+
 ### Storage history
 
 The scan report's Storage history row tests a fixed set of earlier storage

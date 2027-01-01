@@ -307,6 +307,8 @@ export function upAxisLine(b: AnalysedBasis | null | undefined): string | null {
   const u = b?.upAxis;
   if (!u) return null;
   const from = u.basis === 'detected' ? 'detected from point layout'
+    : u.basis === 'chosen' ? 'chosen by the user'
+    : u.basis === 'explicit' ? 'rule for the format; the points do not show it'
     : u.basis === 'crs' ? 'from metadata: coordinate system'
     : u.up === 'y' ? 'from metadata: glTF specification'
     : 'from metadata: format specification';

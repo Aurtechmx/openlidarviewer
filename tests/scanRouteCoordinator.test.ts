@@ -605,7 +605,7 @@ describe('the space or object report follows a CRS change on the routed scan', (
         ...h.deps.geometry,
         gatherForRouting: () => {
           const p = Float32Array.from(stored);
-          const f = settleTerrainGatherFrame([{ format, crs: h.frame.horizontal ? UTM : null, layerPoints: p }], false, p);
+          const f = settleTerrainGatherFrame([{ format, crs: h.frame.horizontal ? UTM : null, detected: 'y' }], false, p);
           decline = f && !f.ok ? f.reason : null;
           return f?.ok ? { positions: p, residentOnly: false, totalPoints: p.length / 3 } : null;
         },
@@ -743,7 +743,7 @@ describe('the space or object report follows a CRS change on the routed scan', (
     const stored = yUpRoom();
     const gather = vi.fn(() => {
       const p = Float32Array.from(stored);
-      const f = settleTerrainGatherFrame([{ format: 'ply', crs: service.current(), layerPoints: p }], false, p);
+      const f = settleTerrainGatherFrame([{ format: 'ply', crs: service.current(), detected: 'y' }], false, p);
       return f?.ok ? { positions: p, residentOnly: false, totalPoints: p.length / 3 } : null;
     });
     const h = harness({ detect: 'interior' });
@@ -769,7 +769,7 @@ describe('the space or object report follows a CRS change on the routed scan', (
   describe('a mixed-layer decline is worded for the report, not for terrain analysis', () => {
     const cases = [
       ['a local mesh beside Z-up layers', MIXED_FRAME_REASON,
-        'A mesh layer with no coordinate system reads as Y-up from its point layout, and the other visible layers are Z-up, so they are not in one frame. Hide or lock one side, then choose an option under "Treat scan as" again.'],
+        'A mesh layer with no coordinate system is read as Y-up, and the other visible layers are Z-up, so they are not in one frame. Hide or lock one side, then choose an option under "Treat scan as" again.'],
       ['a glTF beside Z-up layers', MIXED_GLTF_FRAME_REASON,
         'A glTF or GLB layer is Y-up by specification, and the other visible layers are Z-up, so they are not in one frame. Hide or lock one side, then choose an option under "Treat scan as" again.'],
       ['layers with no proven shared frame', UNPROVEN_FRAME_REASON,
@@ -820,7 +820,7 @@ describe('the space or object report follows a CRS change on the routed scan', (
 
     it('the Analyse panel keeps its terrain wording', () => {
       expect(MIXED_FRAME_REASON).toBe(
-        'Terrain analysis did not run. A mesh layer with no coordinate system reads as Y-up from its point layout, and the other visible layers are Z-up, so together they describe no single surface. Hide or lock one side, then run.');
+        'Terrain analysis did not run. A mesh layer with no coordinate system is read as Y-up, and the other visible layers are Z-up, so together they describe no single surface. Hide or lock one side, then run.');
       expect(MIXED_GLTF_FRAME_REASON).toBe(
         'Terrain analysis did not run. A glTF or GLB layer is Y-up by specification, and the other visible layers are Z-up, so together they describe no single surface. Hide or lock one side, then run.');
     });

@@ -6,6 +6,7 @@
  * state through {@link SessionSnapshotDeps}. The provenance builders are
  * optional: the recovery journal loads them only after an analysis exists.
  */
+import { meshUpChoicesToSave, meshUpOf } from '../model/meshUp';
 import { openLayersOf, sessionCreditsOf } from '../io/sessionCredits';
 import { jobDetails } from '../model/deliverableFields';
 import type { Viewer } from '../render/Viewer';
@@ -264,8 +265,10 @@ export function serializeActiveSession(
   const upAxis: 'y' | 'z' = cloud ? (isZUpFormat(cloud.sourceFormat) ? 'z' : 'y') : viewer.streamingCloud ? 'z' : deps.heldWork?.()?.upAxis ?? 'y';
   // `upAxis` stays the format's axis, which reopening matches scans on. The
   // RESOLVED axis and its basis (a PLY under a CRS is Z-up) are recorded beside it.
-  const resolvedUp = cloud?.sourceFormat ? resolveLayerUpFrame({ format: cloud.sourceFormat, crs: deps.crs() }) : null;
+  const resolvedUp = cloud?.sourceFormat ? resolveLayerUpFrame({ format: cloud.sourceFormat, crs: deps.crs(), ...meshUpOf(cloud) }) : null;
   const upFrame = resolvedUp ? { axis: resolvedUp.ok ? resolvedUp.axis : resolvedUp.drawAxis, basis: resolvedUp.basis } : undefined;
+
+  const upChoices = meshUpChoicesToSave(viewer.clouds().map((id) => viewer.getCloud(id)));
 
   // v3 fields capture the full working state; optional fields are emitted only when meaningful.
   const streamingCloud = viewer.streamingCloud;
@@ -533,6 +536,7 @@ export function serializeActiveSession(
     ...(block ? { classChanges: block } : {}),
     upAxis,
     ...(upFrame ? { upFrame } : {}),
+    ...(upChoices.length > 0 ? { upChoices } : {}),
     // The frame every saved coordinate is local to. With two or more scans, or
     // one still placed in the project frame, that is the project frame, and
     // the origin comes from the frame block itself so the two can never

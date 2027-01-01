@@ -344,6 +344,12 @@ export interface SourceFloat32Step {
  */
 export interface CloudMetadata {
   /**
+   * PLY and OBJ only: the up axis the points show (`terrain/meshUpReading.ts`).
+   * Used while the scan has no coordinate system. Absent when there are too few
+   * points to read one from.
+   */
+  upReading?: 'y' | 'z' | 'unclear';
+  /**
    * E57 only: the decode planner's estimate for reading every record of the
    * file (`planE57Decode`'s `fullDecodeEstimateBytes`), from the file's own
    * declaration. The "Export all N points" fit check judges against it.

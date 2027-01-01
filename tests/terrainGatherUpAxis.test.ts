@@ -8,7 +8,7 @@
  * contours, map sheet and terrain exports were built with the wall as ground.
  *
  * Pinned here: a georeferenced PLY or OBJ passes through unrotated with
- * sourceUpAxis 'z'; the same geometry with no CRS still gets detection; a glTF
+ * sourceUpAxis 'z'; the same geometry with no CRS follows its point reading; a glTF
  * under a CRS is declined with a stated reason, and a glTF with no CRS is Y-up
  * by specification (see gltfTerrainUpAxis.test.ts); a horizontal terrain
  * control is unchanged. The gather itself runs on a fake `this` holding real
@@ -25,6 +25,7 @@ import type { ResolvedCrs } from '../src/geo/CoordinateTypes';
 import { localCrs } from '../src/geo/CoordinateTypes';
 import type { ExportCloudCrs } from '../src/render/exportAdapter';
 import { classifyScanShape } from '../src/terrain/scanShape';
+import { withUpReading } from '../src/terrain/meshUpReading';
 import { yUpToCanonicalZUp } from '../src/terrain/canonicalFrame';
 import {
   gatherUpAxisNote,
@@ -126,16 +127,16 @@ describe('settleTerrainGatherFrame', () => {
     }
   });
 
-  it('still detects and rotates the same geometry when it has no CRS', () => {
+  it('rotates the same geometry when it has no CRS and its points read as Y-up', () => {
     const p = facade();
     const expected = yUpToCanonicalZUp(Float32Array.from(p));
-    expect(settleTerrainGatherFrame([{ format: 'ply', crs: null }], false, p)).toEqual({ ok: true, up: 'y', basis: 'detected' });
+    expect(settleTerrainGatherFrame([{ format: 'ply', crs: null, detected: 'y' }], false, p)).toEqual({ ok: true, up: 'y', basis: 'detected' });
     expect(p).toEqual(expected);
   });
 
   it('treats a scan set to Local as having no CRS', () => {
     const p = facade();
-    expect(settleTerrainGatherFrame([{ format: 'ply', crs: localCrs() }], false, p)).toMatchObject({ up: 'y', basis: 'detected' });
+    expect(settleTerrainGatherFrame([{ format: 'ply', crs: localCrs(), detected: 'y' }], false, p)).toMatchObject({ up: 'y', basis: 'detected' });
   });
 
   it('declines a glTF or GLB under a CRS, naming the CRS and the way to reconcile the axes', () => {
@@ -172,7 +173,7 @@ describe('settleTerrainGatherFrame', () => {
     for (const [format, crs, basis] of cases) {
       const p = terrain();
       const before = Float32Array.from(p);
-      expect(settleTerrainGatherFrame([{ format, crs }], false, p)).toEqual({ ok: true, up: 'z', basis });
+      expect(settleTerrainGatherFrame([{ format, crs, detected: 'z' }], false, p)).toEqual({ ok: true, up: 'z', basis });
       expect(p).toEqual(before);
     }
   });
@@ -184,6 +185,20 @@ describe('settleTerrainGatherFrame', () => {
     }
   });
 
+  it('uses the chosen axis over the points, and the format rule when neither is known', () => {
+    const p = facade();
+    const before = Float32Array.from(p);
+    expect(settleTerrainGatherFrame([{ format: 'ply', crs: null, detected: 'y', chosen: 'z' }], false, p)).toEqual({ ok: true, up: 'z', basis: 'chosen' });
+    expect(p).toEqual(before);
+    expect(settleTerrainGatherFrame([{ format: 'ply', crs: null }], false, p)).toEqual({ ok: true, up: 'y', basis: 'explicit' });
+    expect(p).toEqual(yUpToCanonicalZUp(before));
+  });
+
+  it('states the least certain basis of several layers', () => {
+    const layers = [{ format: 'las' as const, crs: null }, { format: 'ply' as const, crs: null, detected: 'z' as const }];
+    expect(settleTerrainGatherFrame(layers, false, terrain())).toEqual({ ok: true, up: 'z', basis: 'detected' });
+  });
+
   it('returns null for an empty gather', () => {
     expect(settleTerrainGatherFrame([], false, new Float32Array(0))).toBeNull();
   });
@@ -193,6 +208,8 @@ describe('gatherUpAxisNote', () => {
   it('states a detected axis and a glTF rotation, and says nothing for a Z-up specification or a CRS', () => {
     expect(gatherUpAxisNote('detected', 'y')).toMatch(/read from the point layout: it reads as Y-up and was rotated to Z-up/);
     expect(gatherUpAxisNote('detected', 'z')).toMatch(/reads as Z-up and was analysed as stored/);
+    expect(gatherUpAxisNote('chosen', 'z')).toBe('This mesh has no coordinate system, and you chose its up axis: it reads as Z-up and was analysed as stored.');
+    expect(gatherUpAxisNote('explicit', 'y')).toMatch(/do not show an up axis clearly/);
     expect(gatherUpAxisNote('specification', 'y')).toMatch(/glTF is Y-up by specification, so this mesh was rotated to Z-up/);
     expect(gatherUpAxisNote('crs', 'z')).toBeNull();
     expect(gatherUpAxisNote('specification', 'z')).toBeNull();
@@ -212,7 +229,7 @@ function gatherFor(opts: {
     origin: [0, 0, 0],
     sourceFormat: opts.format,
     name: `facade.${opts.format}`,
-    ...(opts.declared ? { metadata: { crs: opts.declared } } : {}),
+    metadata: withUpReading(opts.positions, opts.declared ? { crs: opts.declared } : undefined),
   });
   const v = Object.assign(Object.create(Viewer.prototype) as object, {
     _clouds: new Map([['a', { cloud, mesh: { visible: true }, locked: false }]]),
@@ -245,7 +262,7 @@ describe('Viewer.gatherTerrainPositions', () => {
     expect(local.v.gatherTerrainPositions()?.sourceUpAxis).toBe('y');
   });
 
-  it('still detects and rotates the same facade with no CRS', () => {
+  it('rotates the same facade with no CRS', () => {
     const { v, cloud } = gatherFor({ format: 'ply', positions: facade() });
     const g = v.gatherTerrainPositions();
     expect(g?.sourceUpAxis).toBe('y');

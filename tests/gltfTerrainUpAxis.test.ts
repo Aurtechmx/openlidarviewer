@@ -22,6 +22,7 @@ import { PointCloud } from '../src/model/PointCloud';
 import type { SourceFormat } from '../src/io/sniffFormat';
 import type { CrsInfo } from '../src/io/crs';
 import { resolveLayerUpFrame } from '../src/geo/frame/layerUpFrame';
+import { withUpReading } from '../src/terrain/meshUpReading';
 import { classifyScanShape } from '../src/terrain/scanShape';
 import { MIXED_FRAME_REASON, MIXED_GLTF_FRAME_REASON, UNPROVEN_FRAME_REASON } from '../src/terrain/gatherUpAxis';
 
@@ -143,7 +144,7 @@ function cloudOf(format: SourceFormat, positions: Float32Array, crs?: CrsInfo): 
     origin: [0, 0, 0],
     sourceFormat: format,
     name: `layer.${format}`,
-    ...(crs ? { metadata: { crs } } : {}),
+    metadata: format === 'ply' ? withUpReading(positions, crs ? { crs } : undefined) : crs ? { crs } : undefined,
   });
 }
 

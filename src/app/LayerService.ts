@@ -10,6 +10,7 @@
  * belongs with the comparison workflow, not layer management.
  */
 
+import { meshUpOf } from '../model/meshUp';
 import type { Viewer } from '../render/Viewer';
 import type { Inspector } from '../ui/Inspector';
 import {
@@ -716,7 +717,7 @@ export function createLayerService(deps: LayerServiceDeps): LayerService {
             verticalDatum: info.verticalDatum ?? null,
             // The layer's resolved up axis and what settled it, by the rule
             // measurement, terrain, conversion and navigation share.
-            upAxis: c?.sourceFormat ? upAxisFactsOf(resolveLayerUpFrame({ format: c.sourceFormat, crs }), c.sourceFormat) : null,
+            upAxis: c?.sourceFormat ? upAxisFactsOf(resolveLayerUpFrame({ format: c.sourceFormat, crs, ...meshUpOf(c) }), c.sourceFormat) : null,
             compatibility: lastCompatibility.get(info.id) ?? null,
             mounted: !lastUnmounted.includes(info.id),
             sourceOrigin: c?.sourceOrigin ? [c.sourceOrigin[0], c.sourceOrigin[1], c.sourceOrigin[2]] : null,

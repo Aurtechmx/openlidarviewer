@@ -27,6 +27,8 @@ export const RUN_BASIS_TEXT = {
 
   upAxisZ: ['Z ({t_from})', 'Z ({t_from})', 'Z ({t_from})', 'Z ({t_from})', 'Z ({t_from})'],
   upAxisY: ['Y, rotated to Z for analysis ({t_from})', 'Y, girado a Z para el análisis ({t_from})', 'Y, girado para Z na análise ({t_from})', "Y, tourné vers Z pour l'analyse ({t_from})", 'Y, für die Auswertung nach Z gedreht ({t_from})'],
+  upChosen: ['chosen by the user', 'elegido por el usuario', 'escolhido pelo usuário', "choisi par l'utilisateur", 'vom Benutzer gewählt'],
+  upFromRule: ['rule for the format; the points do not show it', 'regla del formato; los puntos no lo muestran', 'regra do formato; os pontos não o mostram', 'règle du format ; les points ne le montrent pas', 'Regel für das Format; die Punkte zeigen es nicht'],
   upFromPoints: ['detected from point layout', 'detectado por la disposición de los puntos', 'detectado pela disposição dos pontos', "détecté d'après la disposition des points", 'aus der Punktanordnung erkannt'],
   upFromCrs: ['from metadata: coordinate system', 'de los metadatos: sistema de coordenadas', 'dos metadados: sistema de coordenadas', 'des métadonnées : système de coordonnées', 'aus den Metadaten: Koordinatensystem'],
   upFromGltf: ['from metadata: glTF specification', 'de los metadatos: especificación glTF', 'dos metadados: especificação glTF', 'des métadonnées : spécification glTF', 'aus den Metadaten: glTF-Spezifikation'],

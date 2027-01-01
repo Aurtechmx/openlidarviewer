@@ -79,6 +79,7 @@ describe('saving the active session', () => {
   it('writes the sheet style shown on the page', () => {
     const deps: SessionSnapshotDeps = {
       getViewer: () => ({
+        clouds: () => [],
         streamingCloud: null,
         measure: { unitSystem: 'metric', getMeasurements: () => [] },
         annotate: { getAnnotations: () => [] },
