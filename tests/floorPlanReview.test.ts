@@ -80,6 +80,9 @@ describe('the floor a plan is read from', () => {
     const made = planFromLines({ ...slice, floorBasis: 'histogram', allHeights: slice.allHeights.map((h) => h - low) }, () => null, { suitability: '' });
     expect(made?.wallRings.length).toBe(4);
     expect(made?.rooms).toEqual([]);
+    const note = made?.notes?.find((n) => n.code === 'line-bare');
+    expect(Math.round(note?.code === 'line-bare' ? note.area : 0)).toBe(24);
+    expect(made?.notes?.map((n) => n.code)).not.toContain('line-no-rooms');
   });
 });
 

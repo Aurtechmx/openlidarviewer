@@ -191,6 +191,13 @@ const FITTED = {
     fr: "Les pièces de la liste couvrent environ {pct} % du sol scanné. Le reste se trouve dehors ou dans des espaces que les murs scannés ne ferment pas.",
     de: 'Die gelisteten Räume umfassen etwa {pct} % des gescannten Bodens. Der Rest liegt außen oder in Bereichen, die gescannte Wände nicht umschließen.',
   },
+  lineBare: {
+    en: 'Closed spaces with little or no scanned floor are drawn without a room number: about {area} m² in all.',
+    es: 'Los espacios cerrados con poco o ningún piso escaneado se dibujan sin número de cuarto: cerca de {area} m² en total.',
+    pt: 'Os espaços fechados com pouco ou nenhum piso escaneado são desenhados sem número de ambiente: cerca de {area} m² no total.',
+    fr: "Les espaces fermés dont le sol est peu ou pas scanné sont dessinés sans numéro de pièce : environ {area} m² au total.",
+    de: 'Geschlossene Bereiche mit wenig oder keinem gescannten Boden sind ohne Raumnummer gezeichnet: insgesamt etwa {area} m².',
+  },
   lineFloor: {
     en: 'The floor of this plan lies {above} m above the lowest surface in the scan.',
     es: 'El piso de este plano está {above} m por encima de la superficie más baja del escaneo.',

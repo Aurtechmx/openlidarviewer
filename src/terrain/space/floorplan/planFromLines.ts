@@ -34,6 +34,8 @@ const MAX_ROOM_CELLS = 9e6;
 const MIN_ROOM_M2 = 1.5;
 /** Share of a room's area that must hold floor returns. */
 const MIN_ROOM_FLOOR = 0.4;
+/** A closed space without a scanned floor is named when it is at least this large. Smaller ones are ducts and closets. */
+const BARE_M2 = 4;
 /** Steps of one wall that is out of square: at most this far apart across it, and less than a doorway along it. */
 const JOG_M = 0.15;
 const JOG_GAP_M = 0.5;
@@ -137,8 +139,8 @@ const inside = (x: number, y: number, ring: Ring): boolean => {
 /** Returns near the main floor, in plan metres, with their height above it. */
 interface FloorPoints { readonly x: Float64Array; readonly y: Float64Array; readonly h: Float64Array }
 
-/** The rooms of a plan, and the share of the scanned floor they hold. */
-interface ScannedRooms { readonly rooms: readonly RoomRegion[]; readonly floorShare: number }
+/** The rooms of a plan, the share of the scanned floor they hold, and the areas of closed spaces with too little scanned floor. */
+interface ScannedRooms { readonly rooms: readonly RoomRegion[]; readonly floorShare: number; readonly bare: readonly number[] }
 
 /** Rooms with a scanned floor, each at its own height. A closed outline round an unscanned space is left out. */
 function scannedRooms(lines: PlanLines, grid: OccupancyGrid, near: FloorPoints): ScannedRooms {
@@ -173,8 +175,9 @@ function scannedRooms(lines: PlanLines, grid: OccupancyGrid, near: FloorPoints):
     return Math.abs(face - v) <= atFace ? face : Number.NaN;
   };
   const steps = wallSteps(lines.walls);
+  const bare: number[] = [];
   const rooms = detectRooms(grid, [], null, { minRoomAreaM2: MIN_ROOM_M2, maxRooms: Infinity }).rooms.flatMap((room) => {
-    if (floorCells(room.ring) * CELL * CELL < MIN_ROOM_FLOOR * room.areaM2) return [];
+    if (floorCells(room.ring) * CELL * CELL < MIN_ROOM_FLOOR * room.areaM2) { bare.push(room.areaM2); return []; }
     const xs = room.ring.map((p) => p[0]);
     const ys = room.ring.map((p) => p[1]);
     const box = [toFace(Math.min(...xs), across[0]), toFace(Math.max(...xs), across[0]), toFace(Math.min(...ys), across[1]), toFace(Math.max(...ys), across[1])];
@@ -190,7 +193,7 @@ function scannedRooms(lines: PlanLines, grid: OccupancyGrid, near: FloorPoints):
   const inRoom = (x: number, y: number): boolean => rooms.some(({ ring }) => shifts.some((dx) => shifts.some((dy) => inside(x + dx, y + dy, ring))));
   const low = Math.round((FLOOR_STEP_M - FLOOR_BAND_M) / FLOOR_BIN_M);
   const onFloor = floor.filter((c) => (c.bins & (((1 << BAND) - 1) << low)) !== 0);
-  return { rooms, floorShare: onFloor.length > 0 ? onFloor.filter((c) => inRoom(c.x, c.y)).length / onFloor.length : 1 };
+  return { rooms, bare, floorShare: onFloor.length > 0 ? onFloor.filter((c) => inRoom(c.x, c.y)).length / onFloor.length : 1 };
 }
 
 /**
@@ -218,6 +221,7 @@ interface Candidate {
   readonly fy: Float64Array;
   readonly found: readonly RoomRegion[];
   readonly floorShare: number;
+  readonly bare: readonly number[];
   /** Share of the wall points held, times the scanned room area. */
   readonly score: number;
 }
@@ -247,9 +251,9 @@ function candidateAt(slice: WallSlice, floorM: number): Candidate | null {
   const onFloor = (_: number, i: number): boolean => Math.abs(near.h[i]) <= FLOOR_BAND_M;
   const fx = near.x.filter(onFloor);
   const fy = near.y.filter(onFloor);
-  const { rooms: found, floorShare } = scannedRooms(lines, wallGrid(lines, bbox), near);
+  const { rooms: found, floorShare, bare } = scannedRooms(lines, wallGrid(lines, bbox), near);
   const roomsM2 = found.reduce((sum, room) => sum + room.areaM2, 0);
-  return { lines, floorM, wallRings, bbox, fx, fy, found, floorShare, score: lines.explained * (1 + roomsM2) };
+  return { lines, floorM, wallRings, bbox, fx, fy, found, floorShare, bare, score: lines.explained * (1 + roomsM2) };
 }
 
 /** The plan, or null when straight walls in two directions do not describe the scan. */
@@ -266,7 +270,7 @@ export function planFromLines(
     if (tried && (!best || (tried.found.length > 0 && tried.score > SAME_ROOMS * best.score))) best = tried;
   }
   if (!best) return null;
-  const { lines, floorM, wallRings, bbox, fx, fy, found, floorShare } = best;
+  const { lines, floorM, wallRings, bbox, fx, fy, found, floorShare, bare } = best;
   const both = lines.walls.filter((w) => w.bothFaces).map((w) => w.high - w.low).sort((a, b) => a - b);
   const runs = lines.walls.length + lines.angled.length;
   const oneFace = [...lines.walls, ...lines.angled].filter((w) => !w.bothFaces).length;
@@ -310,7 +314,7 @@ export function planFromLines(
       { code: 'line-rest', pct: offPct },
     );
   }
-  if (found.length === 0) {
+  if (found.length === 0 && !bare.some((m2) => m2 >= BARE_M2)) {
     say(
       'No room is closed on all sides by scanned walls, so the sheet gives no room areas.',
       { code: 'line-no-rooms' },
@@ -321,6 +325,13 @@ export function planFromLines(
     say(
       `The listed rooms hold about ${pct}% of the scanned floor. The rest lies outside or in spaces that scanned walls do not close.`,
       { code: 'line-coverage', pct },
+    );
+  }
+  const bareM2 = bare.filter((m2) => m2 >= BARE_M2).reduce((sum, m2) => sum + m2, 0);
+  if (bareM2 > 0) {
+    say(
+      `Closed spaces with little or no scanned floor are drawn without a room number: about ${bareM2.toFixed(0)} m² in all.`,
+      { code: 'line-bare', area: bareM2 },
     );
   }
   if (slice.clippedCount > 0) {

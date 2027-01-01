@@ -253,6 +253,7 @@ export type FloorPlanNote =
   | { readonly code: 'line-rest'; readonly pct: number }
   | { readonly code: 'line-no-rooms' }
   | { readonly code: 'line-coverage'; readonly pct: number }
+  | { readonly code: 'line-bare'; readonly area: number }
   | { readonly code: 'line-floor'; readonly above: number }
   | { readonly code: 'openings' }
   | { readonly code: 'band-none' }

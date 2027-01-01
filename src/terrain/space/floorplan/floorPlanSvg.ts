@@ -101,6 +101,7 @@ export function planNoteText(n: FloorPlanNote, w: PlanWords = words): string {
     case 'line-rest': return t('lineRest', { pct: int(n.pct) });
     case 'line-no-rooms': return t('lineNoRooms');
     case 'line-coverage': return t('lineCoverage', { pct: int(n.pct) });
+    case 'line-bare': return t('lineBare', { area: fx(n.area, 0) });
     case 'line-floor': return t('lineFloor', { above: fx(n.above, 1) });
     case 'band-none': return t('bandNone');
     case 'band-floor': return t('bandFloor', { low: fx(n.low, 1), high: fx(n.high, 1), adapted: adapted(n.adapted) });
