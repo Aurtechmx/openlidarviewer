@@ -138,13 +138,15 @@ export interface RoomDetection {
  *   reported as-is (back-compat with the pure flood-fill behaviour).
  * @param opts.minRoomAreaM2 override the architectural min-room-area floor
  *   ({@link ROOM_MIN_AREA_M2}). Exists so the flood-fill MECHANICS can be
- *   tested on small synthetic grids; production always uses the default.
+ *   tested on small synthetic grids, and for plans drawn from fitted walls.
+ * @param opts.maxRooms override {@link MAX_ROOMS}. Fitted walls leave no noise
+ *   pockets, so that plan lists every room.
  */
 export function detectRooms(
   walls: OccupancyGrid,
   doorways: ReadonlyArray<PlanGap>,
   floorAreaM2: number | null = null,
-  opts: { readonly minRoomAreaM2?: number } = {},
+  opts: { readonly minRoomAreaM2?: number; readonly maxRooms?: number } = {},
 ): RoomDetection {
   const { cols, rows, cellX, cellY, originX, originY } = walls;
   const n = cols * rows;
@@ -181,9 +183,12 @@ export function detectRooms(
   //    4-connected — a diagonal touch between regions through a wall corner
   //    must NOT merge rooms. ──
   const label = new Int32Array(n);
+  /** Column and row bounds of each labelled region, by label. */
+  const boxes = new Map<number, { c0: number; c1: number; r0: number; r1: number }>();
   const stack: number[] = [];
   const flood = (start: number, id: number): number => {
     let size = 0;
+    let c0 = cols; let c1 = 0; let r0 = rows; let r1 = 0;
     label[start] = id;
     stack.push(start);
     while (stack.length > 0) {
@@ -191,11 +196,16 @@ export function detectRooms(
       size++;
       const r = (i / cols) | 0;
       const c = i - r * cols;
+      if (c < c0) c0 = c;
+      if (c > c1) c1 = c;
+      if (r < r0) r0 = r;
+      if (r > r1) r1 = r;
       if (c > 0 && !barrier[i - 1] && label[i - 1] === 0) { label[i - 1] = id; stack.push(i - 1); }
       if (c < cols - 1 && !barrier[i + 1] && label[i + 1] === 0) { label[i + 1] = id; stack.push(i + 1); }
       if (r > 0 && !barrier[i - cols] && label[i - cols] === 0) { label[i - cols] = id; stack.push(i - cols); }
       if (r < rows - 1 && !barrier[i + cols] && label[i + cols] === 0) { label[i + cols] = id; stack.push(i + cols); }
     }
+    boxes.set(id, { c0, c1, r0, r1 });
     return size;
   };
   // Exterior: every free border cell (the grid is fitted to the wall bbox, so
@@ -230,12 +240,18 @@ export function detectRooms(
   // ── Rooms: large-enough interior regions, largest first ──
   const minRoomAreaM2 = opts.minRoomAreaM2 ?? ROOM_MIN_AREA_M2;
   const minCells = Math.max(4, Math.round(minRoomAreaM2 / cellArea));
-  const kept = cands.filter((c) => c.cells >= minCells).sort((a, b) => b.cells - a.cells).slice(0, MAX_ROOMS);
+  const kept = cands.filter((c) => c.cells >= minCells).sort((a, b) => b.cells - a.cells).slice(0, opts.maxRooms ?? MAX_ROOMS);
   const rooms: RoomRegion[] = [];
   for (const cand of kept) {
-    const regionMask = new Uint8Array(n);
-    for (let i = 0; i < n; i++) if (label[i] === cand.id) regionMask[i] = 1;
-    const regionGrid: OccupancyGrid = { ...walls, mask: regionMask };
+    // The region in its own box, with one empty cell around it.
+    const box = boxes.get(cand.id)!;
+    const [left, low] = [box.c0 - 1, box.r0 - 1];
+    const [wide, tall] = [box.c1 - box.c0 + 3, box.r1 - box.r0 + 3];
+    const regionMask = new Uint8Array(wide * tall);
+    for (let r = box.r0; r <= box.r1; r++) for (let c = box.c0; c <= box.c1; c++) {
+      if (label[r * cols + c] === cand.id) regionMask[(r - low) * wide + c - left] = 1;
+    }
+    const regionGrid: OccupancyGrid = { ...walls, mask: regionMask, cols: wide, rows: tall, originX: originX + left * cellX, originY: originY + low * cellY };
     // Outer boundary only — a furniture island inside the room punches a hole
     // in the region, but the ROOM is its outer extent.
     let best: Ring | null = null;
@@ -248,11 +264,11 @@ export function detectRooms(
     const ring = simplifyRing(best, ROOM_SIMPLIFY_CELLS * Math.max(cellX, cellY));
     // Pole of inaccessibility: the chamfer-distance maximum of the region —
     // a label anchored there sits inside even an L / U shaped room.
-    const d = chamferDistanceCells(regionMask, cols, rows);
+    const d = chamferDistanceCells(regionMask, wide, tall);
     let li = -1, ld = -1;
-    for (let i = 0; i < n; i++) if (regionMask[i] && d[i] > ld) { ld = d[i]; li = i; }
-    const lr = (li / cols) | 0;
-    const lc = li - lr * cols;
+    for (let i = 0; i < regionMask.length; i++) if (regionMask[i] && d[i] > ld) { ld = d[i]; li = i; }
+    const lr = ((li / wide) | 0) + low;
+    const lc = (li % wide) + left;
     rooms.push({
       ring,
       areaM2: cand.cells * cellArea,

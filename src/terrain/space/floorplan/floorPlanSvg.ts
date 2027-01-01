@@ -100,6 +100,8 @@ export function planNoteText(n: FloorPlanNote, w: PlanWords = words): string {
     case 'line-angled': return t('lineAngled', { count: int(n.count) });
     case 'line-rest': return t('lineRest', { pct: int(n.pct) });
     case 'line-no-rooms': return t('lineNoRooms');
+    case 'line-coverage': return t('lineCoverage', { pct: int(n.pct) });
+    case 'line-bare': return t('lineBare', { area: fx(n.area, 0) });
     case 'line-floor': return t('lineFloor', { above: fx(n.above, 1) });
     case 'band-none': return t('bandNone');
     case 'band-floor': return t('bandFloor', { low: fx(n.low, 1), high: fx(n.high, 1), adapted: adapted(n.adapted) });
@@ -109,6 +111,7 @@ export function planNoteText(n: FloorPlanNote, w: PlanWords = words): string {
     case 'snap-forced': return t('snapForced');
     case 'snap-axes': return t('snapAxes');
     case 'snap-none': return t('snapNone');
+    case 'snap-lost': return t('snapLost');
     case 'echo': return t('echo', { thickness: fx(n.thickness, 2), removed: fx(n.removed, 1) });
     case 'demoted': return t('demoted', { count: n.count });
     case 'contents': {

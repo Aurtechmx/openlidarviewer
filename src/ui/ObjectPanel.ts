@@ -538,7 +538,9 @@ export class ObjectPanel {
     ]);
     const weak = el('div', {
       className: 'olv-floorplan-confidence-weak',
-      text: `Weak wall evidence: ${c.weakWallPct}%`,
+      text: c.weakWallPct === null
+        ? 'The wall evidence of a plan drawn from fitted walls is not rated.'
+        : `Weak wall evidence: ${c.weakWallPct}%`,
     });
     slot.replaceChildren(head, stats, weak);
     slot.classList.remove('olv-hidden');

@@ -371,6 +371,8 @@ interface StoreyFloors {
 }
 /** Nearer the floor than this, a surface is furniture or uneven ground. */
 const CLOSE_SURFACE_M = 1;
+/** A surface with another one this close above it is a ceiling with its slab. */
+const SLAB_M = 0.6;
 /** A ceiling lies at least this far above its floor. */
 const MIN_CEILING_M = 1.9;
 /** Share of its storey's points a top ceiling holds. */
@@ -447,7 +449,9 @@ function storeyFloors(hist: Float64Array, binW: number, minV: number, total: num
   const lowest = peaks[0]?.level ?? minV;
   // Walls fill every height about evenly, so the median bin is their share.
   const walls = [...hist].sort((a, b) => a - b)[B >> 1];
-  const closeSurface = peaks.some((p) => p.count >= 2 * walls && p.level - lowest >= CLOSE_SURFACE_M && p.level - lowest < STOREY_SEP_M
+  const broad = peaks.filter((p) => p.count >= 2 * walls);
+  const isCeiling = (level: number): boolean => broad.some((q) => q.level - level > 1.5 * binW && q.level - level <= SLAB_M);
+  const closeSurface = broad.some((p) => p.level - lowest >= CLOSE_SURFACE_M && p.level - lowest < STOREY_SEP_M && !isCeiling(p.level)
     && massBetween(p.level + 0.5, p.level + 4.0) > MIN_ROOM_MASS);
   return { floors: floors.length > 0 ? floors : [minV], closeSurface };
 }

@@ -37,7 +37,7 @@ export interface PlanOpening {
 
 /** A straight wall at another angle than the two main directions. */
 export interface AngledWall {
-  /** The four corners of the drawn strip, counter-clockwise. */
+  /** The corners of the drawn strip, convex and counter-clockwise. */
   readonly ring: readonly (readonly [number, number])[];
   /** The two ends of its scanned face. */
   readonly face: readonly [readonly [number, number], readonly [number, number]];
@@ -65,6 +65,8 @@ const LINE_BIN_M = 0.02;
 /** Half the width of the strip a line collects its points from. */
 const STRIP_M = 0.03;
 const MIN_LINE_M = 0.4;
+/** The count grid of a building about 245 m square. A larger one is traced. */
+const MAX_LINE_CELLS = 6e7;
 /** A line runs on across a break up to this long. */
 const MAX_BREAK_M = 0.3;
 /** Point density on a wall face over the density on its emptier side. */
@@ -121,14 +123,19 @@ export function surfaceNearZero(h: Iterable<number>): number | null {
 
 /** A floor above outside ground, or above a lower half level, is looked for this far up. */
 const UPPER_FLOOR_M = [1, 2.2] as const;
+/** A surface with another one this close above it is a ceiling with its slab. */
+const SLAB_M = 0.6;
 
 /** Heights a floor may lie at: the lowest surface, then other broad surfaces a short way above it. */
 export function floorCandidates(h: Iterable<number>): number[] {
   const hist = heightCounts(h, 0, 80);
   const middle = hist.slice().sort()[40];
   const out = [0];
+  const surface = (b: number): boolean => hist[b] >= 2 * Math.max(middle, 1) && hist[b] >= hist[b - 1] && hist[b] > hist[b + 1];
+  const slab = Math.round(SLAB_M / HEIGHT_BIN_M);
   for (let b = Math.round(UPPER_FLOOR_M[0] / HEIGHT_BIN_M); b < UPPER_FLOOR_M[1] / HEIGHT_BIN_M; b++) {
-    if (hist[b] >= 2 * Math.max(middle, 1) && hist[b] >= hist[b - 1] && hist[b] > hist[b + 1]) out.push((b + 0.5) * HEIGHT_BIN_M);
+    const ceiling = Array.from({ length: slab - 1 }, (_, k) => b + 2 + k).some(surface);
+    if (surface(b) && !ceiling) out.push((b + 0.5) * HEIGHT_BIN_M);
   }
   return out;
 }
@@ -183,6 +190,7 @@ function findLines(along: Float64Array, across: Float64Array, cell: number): Lin
   }
   const cols = Math.ceil((a1 - a0) / cell) + 1;
   const rows = Math.ceil((c1 - c0) / LINE_BIN_M) + 1;
+  if (!Number.isFinite(cols * rows) || cols * rows > MAX_LINE_CELLS) return [];
   const count = new Uint16Array(cols * rows);
   const at = (i: number): number => Math.floor((across[i] - c0) / LINE_BIN_M) * cols + Math.floor((along[i] - a0) / cell);
   for (let i = 0; i < along.length; i++) if (count[at(i)] < 65535) count[at(i)]++;
@@ -332,6 +340,11 @@ function joinEnds(walls: readonly PlanWall[]): PlanWall[] {
   });
 }
 
+/** A return this near the floor's height is on it. */
+const FLOOR_M = 0.12;
+/** A room's own floor may lie this far above or below the main floor: a step or two. */
+export const FLOOR_STEP_M = 0.4;
+
 /** Height bands above the floor: under a sill, two at eye height, and over a door head. */
 const BANDS = [[0.25, 0.8], [0.9, 1.3], [1.35, 1.8], [2.12, 2.6]] as const;
 const [SILL, MID, UPPER, HEAD] = [0, 1, 2, 3];
@@ -345,12 +358,17 @@ const MAX_DOORWAY_M = 1.5;
 /** Which cells hold returns, by height band, looked up along and across a wall axis. */
 class Seen {
   private readonly sets = BANDS.map(() => [new Set<number>(), new Set<number>()]);
-  private readonly floor = [new Set<number>(), new Set<number>()];
+  /** Returns on the floor, then returns up to a step above or below it. */
+  private readonly floor = [0, 1].map(() => [new Set<number>(), new Set<number>()]);
   private static key(along: number, across: number): number {
     return Math.floor(along / STEP_M) * 1000003 + Math.floor(across / FINE_M);
   }
   add(u: number, v: number, h: number): void {
-    if (Math.abs(h) < 0.12) { this.floor[0].add(Seen.key(u, v)); this.floor[1].add(Seen.key(v, u)); return; }
+    if (Math.abs(h) <= FLOOR_STEP_M) {
+      const [alongU, alongV] = this.floor[Math.abs(h) < FLOOR_M ? 0 : 1];
+      alongU.add(Seen.key(u, v)); alongV.add(Seen.key(v, u));
+      if (Math.abs(h) < FLOOR_M) return;
+    }
     const z = BANDS.findIndex(([lo, hi]) => h >= lo && h <= hi);
     if (z >= 0) { this.sets[z][0].add(Seen.key(u, v)); this.sets[z][1].add(Seen.key(v, u)); }
   }
@@ -361,8 +379,8 @@ class Seen {
   hit(axis: 0 | 1, band: number, along: number, from: number, to: number): boolean {
     return Seen.any(this.sets[band][axis], along, from, to);
   }
-  floorAt(axis: 0 | 1, along: number, from: number, to: number): boolean {
-    return Seen.any(this.floor[axis], along, from, to);
+  floorAt(axis: 0 | 1, along: number, from: number, to: number, step = false): boolean {
+    return Seen.any(this.floor[step ? 1 : 0][axis], along, from, to);
   }
 }
 
@@ -370,11 +388,17 @@ const FACE_M = 0.035;
 
 /** The side of a face the room is on: +1 above it, -1 below it. */
 function roomSide(seen: Seen, axis: 0 | 1, face: number, from: number, to: number): 1 | -1 {
-  let above = 0; let below = 0;
-  for (let a = from + STEP_M / 2; a < to; a += STEP_M) {
-    if (seen.floorAt(axis, a, face + 0.06, face + 0.5)) above++;
-    if (seen.floorAt(axis, a, face - 0.5, face - 0.06)) below++;
-  }
+  const sides = (step: boolean): [number, number] => {
+    let above = 0; let below = 0;
+    for (let a = from + STEP_M / 2; a < to; a += STEP_M) {
+      if (seen.floorAt(axis, a, face + 0.06, face + 0.5, step)) above++;
+      if (seen.floorAt(axis, a, face - 0.5, face - 0.06, step)) below++;
+    }
+    return [above, below];
+  };
+  let [above, below] = sides(false);
+  // The room's own floor can lie a step off the main floor.
+  if (above === below) [above, below] = sides(true);
   return above >= below ? 1 : -1;
 }
 
@@ -413,7 +437,7 @@ function faceOpenings(seen: Seen, w: PlanWall, face: number, side: 1 | -1): Plan
   return out;
 }
 
-/** Two runs of one wall with a door's width between them are one wall with a doorway that reaches the ceiling. */
+/** Two runs of one wall with a door's width between them are one wall with a doorway, or a window over a sill, that reaches the ceiling. */
 function bridgeDoorways(walls: readonly PlanWall[], seen: Seen, openings: PlanOpening[]): PlanWall[] {
   const out = [...walls];
   for (let i = 0; i < out.length; i++) for (let j = 0; j < out.length; j++) {
@@ -423,12 +447,14 @@ function bridgeDoorways(walls: readonly PlanWall[], seen: Seen, openings: PlanOp
     const gap = b.from - a.to;
     if (gap < MIN_OPENING_M || gap > MAX_DOORWAY_M) continue;
     if (out.some((w) => w.axis !== a.axis && w.low < b.from && w.high > a.to && w.from - 0.1 < a.high && w.to + 0.1 > a.low)) continue;
-    let blocked = 0;
+    let blocked = 0; let sill = 0; let n = 0;
     for (let k = a.to + STEP_M; k < b.from - STEP_M; k += STEP_M) {
+      n++;
+      if (seen.hit(a.axis, SILL, k, a.low - FACE_M, a.high + FACE_M)) sill++;
       if (seen.hit(a.axis, MID, k, a.low - FACE_M, a.high + FACE_M) || seen.hit(a.axis, UPPER, k, a.low - FACE_M, a.high + FACE_M)) blocked++;
     }
     if (blocked > 2) continue;
-    openings.push({ axis: a.axis, from: a.to, to: b.from, low: a.low, high: a.high, kind: 'door', open: true });
+    openings.push({ axis: a.axis, from: a.to, to: b.from, low: a.low, high: a.high, kind: sill >= 0.6 * n ? 'window' : 'door', open: true });
     out[i] = { ...a, to: b.to };
     out.splice(j, 1);
     return bridgeDoorways(out, seen, openings);
@@ -498,7 +524,7 @@ function findAngled(pool: number[], all: PlanPoints): AngledRun[] {
         if (r < w.from || r > w.to) continue;
         const o = all.u[i] * w.side[0] + all.v[i] * w.side[1];
         if (all.h[i] >= BANDS[MID][0] && all.h[i] <= BANDS[UPPER][1] && o >= w.low - FACE_M && o <= w.high + FACE_M) standing.add(Math.floor((r - w.from) / STEP_M));
-        if (Math.abs(all.h[i]) >= 0.12) continue;
+        if (Math.abs(all.h[i]) >= FLOOR_M) continue;
         if (o > w.face + 0.06 && o < w.face + 0.5) above++;
         if (o < w.face - 0.06 && o > w.face - 0.5) below++;
       }
@@ -513,33 +539,50 @@ function findAngled(pool: number[], all: PlanPoints): AngledRun[] {
   return out;
 }
 
+interface Meeting { readonly face: number; readonly far: number; readonly wall: PlanWall | null }
+
+/** The part of a convex ring on the near side of a wall's far face, for a strip that runs along `d` into it. */
+function clipAt(ring: readonly Pair[], { wall }: Meeting, d: Pair): Pair[] {
+  if (!wall) return [...ring];
+  const across = wall.axis === 0 ? 1 : 0;
+  const sign = Math.sign(d[across]);
+  const past = (p: Pair): number => sign * (p[across] - (sign > 0 ? wall.high : wall.low));
+  return ring.flatMap((p, i) => {
+    const q = ring[(i + 1) % ring.length];
+    const [a, b] = [past(p), past(q)];
+    const cut: Pair[] = a < 0 !== b < 0 && a !== b ? [[p[0] + ((q[0] - p[0]) * a) / (a - b), p[1] + ((q[1] - p[1]) * a) / (a - b)]] : [];
+    return a <= 0 ? [p, ...cut] : cut;
+  });
+}
+
 /** Where the line through `p` along `d` meets a wall, in metres along `d`: its face and its far side. */
-function meets(p: Pair, d: Pair, w: PlanWall): { face: number; far: number } | null {
+function meets(p: Pair, d: Pair, w: PlanWall): Meeting | null {
   const across = w.axis === 0 ? 1 : 0;
   const at = (offset: number): number => (offset - p[across]) / d[across];
   const [low, high] = [at(w.low), at(w.high)];
   const along = p[w.axis] + (d[w.axis] * (low + high)) / 2;
   if (!Number.isFinite(along) || along < w.from - JOIN_M || along > w.to + JOIN_M) return null;
   const nearer = Math.abs(low) < Math.abs(high) ? low : high;
-  return { face: w.bothFaces ? nearer : at(w.face), far: Math.max(low, high) };
+  return { face: w.bothFaces ? nearer : at(w.face), far: Math.max(low, high), wall: w };
 }
 
 /** The drawn strip of a run, with its ends taken to the main walls they meet. */
 function drawAngled(w: AngledRun, main: readonly PlanWall[]): AngledWall {
   const point = (r: number, o: number): Pair => [r * w.dir[0] + o * w.side[0], r * w.dir[1] + o * w.side[1]];
-  const reach = (end: Pair, d: Pair): { face: number; far: number } => {
-    let best = { face: Infinity, far: 0 };
+  const reach = (end: Pair, d: Pair): Meeting => {
+    let best: Meeting = { face: Infinity, far: 0, wall: null };
     for (const m of main) {
       const hit = meets(end, d, m);
       if (hit && Math.abs(hit.face) <= JOIN_M && Math.abs(hit.face) < Math.abs(best.face)) best = hit;
     }
-    return Number.isFinite(best.face) ? best : { face: 0, far: 0 };
+    return Number.isFinite(best.face) ? best : { face: 0, far: 0, wall: null };
   };
-  const before = reach(point(w.from, w.face), [-w.dir[0], -w.dir[1]]);
+  const back: Pair = [-w.dir[0], -w.dir[1]];
+  const before = reach(point(w.from, w.face), back);
   const after = reach(point(w.to, w.face), w.dir);
-  // The strip runs on through the wall it meets. The face ends at that wall's face.
+  // The strip runs on to the far side of the wall it meets. The face ends at that wall's face.
   const from = w.from - Math.max(before.far, 0); const to = w.to + Math.max(after.far, 0);
-  const ring = [point(from, w.low), point(to, w.low), point(to, w.high), point(from, w.high)];
+  const ring = clipAt(clipAt([point(from, w.low), point(to, w.low), point(to, w.high), point(from, w.high)], before, back), after, w.dir);
   // Every strip runs counter-clockwise, so overlaps at a corner stay filled.
   if (w.dir[0] * w.side[1] - w.dir[1] * w.side[0] < 0) ring.reverse();
   return { ring, face: [point(w.from - before.face, w.face), point(w.to + after.face, w.face)], bothFaces: w.bothFaces };

@@ -184,12 +184,33 @@ const FITTED = {
     fr: "Aucune pièce n'est fermée de tous côtés par des murs scannés ; la feuille ne donne donc pas de surfaces de pièces.",
     de: 'Kein Raum ist auf allen Seiten von gescannten Wänden umschlossen, daher nennt das Blatt keine Raumflächen.',
   },
+  lineCoverage: {
+    en: 'The listed rooms hold about {pct}% of the scanned floor. The rest lies outside or in spaces that scanned walls do not close.',
+    es: 'Los cuartos de la lista abarcan cerca del {pct} % del piso escaneado. El resto está afuera o en espacios que los muros escaneados no cierran.',
+    pt: 'Os ambientes da lista abrangem cerca de {pct}% do piso escaneado. O restante fica fora ou em espaços que as paredes escaneadas não fecham.',
+    fr: "Les pièces de la liste couvrent environ {pct} % du sol scanné. Le reste se trouve dehors ou dans des espaces que les murs scannés ne ferment pas.",
+    de: 'Die gelisteten Räume umfassen etwa {pct} % des gescannten Bodens. Der Rest liegt außen oder in Bereichen, die gescannte Wände nicht umschließen.',
+  },
+  lineBare: {
+    en: 'Closed spaces with little or no scanned floor are drawn without a room number: about {area} m² in all.',
+    es: 'Los espacios cerrados con poco o ningún piso escaneado se dibujan sin número de cuarto: cerca de {area} m² en total.',
+    pt: 'Os espaços fechados com pouco ou nenhum piso escaneado são desenhados sem número de ambiente: cerca de {area} m² no total.',
+    fr: "Les espaces fermés dont le sol est peu ou pas scanné sont dessinés sans numéro de pièce : environ {area} m² au total.",
+    de: 'Geschlossene Bereiche mit wenig oder keinem gescannten Boden sind ohne Raumnummer gezeichnet: insgesamt etwa {area} m².',
+  },
   lineFloor: {
     en: 'The floor of this plan lies {above} m above the lowest surface in the scan.',
     es: 'El piso de este plano está {above} m por encima de la superficie más baja del escaneo.',
     pt: 'O piso desta planta fica {above} m acima da superfície mais baixa da varredura.',
     fr: 'Le sol de ce plan se trouve {above} m au-dessus de la surface la plus basse du scan.',
     de: 'Der Boden dieses Plans liegt {above} m über der tiefsten Fläche im Scan.',
+  },
+  snapLost: {
+    en: 'Wall directions left as traced: walls went missing when the outline was squared.',
+    es: 'Direcciones de muros tal como se trazaron: al escuadrar el contorno se perdían muros.',
+    pt: 'Direções das paredes como traçadas: ao esquadrar o contorno, algumas paredes se perdiam.',
+    fr: 'Directions des murs telles que tracées : la mise à l\'équerre du contour faisait disparaître des murs.',
+    de: 'Wandrichtungen wie nachgezeichnet: Beim Ausrichten auf rechte Winkel gingen Wände verloren.',
   },
   lineSchedule: {
     en: 'Rooms, measured between the wall faces: {list}.',
