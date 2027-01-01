@@ -1,8 +1,8 @@
 # Cross-implementation validation (E4)
 
 E4 (`E4_CROSS_IMPLEMENTATION_VALIDATED`) means a second, independent
-implementation agrees with our output within a stated tolerance; at or below E3,
-results are checked only against our own code or our own synthetic data. This
+implementation agrees with OpenLiDARViewer's output within a stated tolerance; at or below E3,
+results are checked only against the project's own code or synthetic data. This
 page lists the E4 results and the procedure for producing the independent output.
 
 23 products are at E4. Five are algorithm checks against GDAL:
@@ -235,22 +235,21 @@ so the reference script refuses the file and nothing is compared.
 Both implementations compute the same illumination model,
 `h = cos(zenith)·cos(slope) + sin(zenith)·sin(slope)·cos(azimuth − aspect)`,
 over a Horn gradient, with the same compass-azimuth and altitude-above-horizon
-conventions. They differ only in how they pack that intensity into a byte: we
-write `round(255·h)`, GDAL writes `round(1 + 254·h)` and reserves level 0 for
+conventions. They differ only in how they pack that intensity into a byte: OpenLiDARViewer
+writes `round(255·h)`, GDAL writes `round(1 + 254·h)` and reserves level 0 for
 nodata.
 
 That difference is exactly `(1 − h)` levels. It is always under one level, for
 any surface, which means it consumes most of a one-level tolerance budget by
 itself. On this fixture it spends 0.900 of the 1.0, leaving about 0.1 of
-headroom. The ours-versus-GDAL leg on its own is therefore a weak instrument:
-it would not catch a small shading error.
+headroom, so the comparison with GDAL alone would not catch a small shading
+error.
 
-The hillshade claim rests on the other two results, which are
-sharp:
+The hillshade claim rests on the other two results:
 
-- ours versus the closed form: max separation 0.0000643 of a level, RMSE
+- OpenLiDARViewer versus the closed form: max separation 0.0000643 of a level, RMSE
   0.0000072, over all 11,564 interior cells;
-- and a zero-tolerance identity, re-encoding our intensity in GDAL's own scale,
+- at zero tolerance, the same intensity re-encoded in GDAL's scale,
   `round(1 + 254·h)`, reproduces the committed `hillshade-gdal.asc` exactly
   at every one of those cells.
 
@@ -268,14 +267,14 @@ aspect test handles circular difference, flat cells, and frame and row order:
 
 - Circular difference. 359° and 1° are 2° apart, not 358°. Every pair is
   folded to its shortest angular separation before any tolerance is applied.
-- Flat cells. `gdaldem aspect` writes NODATA where it detects a flat; our
-  kernel returns 0, which is a real direction (due north). Comparing those two
+- Flat cells. `gdaldem aspect` writes NODATA where it detects a flat; the
+  OpenLiDARViewer kernel returns 0, which is a real direction (due north). Comparing those two
   would compare a value against a placeholder, so cells whose *closed-form*
   slope is at or below 2° are excluded on all three legs, and the test fails
   if GDAL wrote NODATA anywhere inside the surviving set.
-- Frame and row order. Ours is radians in the math frame (CCW from east,
+- Frame and row order. OpenLiDARViewer writes radians in the math frame (CCW from east,
   π/2 = north) on a northing-up grid; GDAL is degrees clockwise from north;
-  ASCII Grid writes the northern row first while our kernel treats row+1 as
+  ASCII Grid writes the northern row first while the kernel treats row+1 as
   north. `(90 − mathDeg) mod 360` converts the frame, and the rows are flipped
   in and back out. Getting only half of either conversion right yields a
   mirrored grid that still looks like a plausible aspect raster.

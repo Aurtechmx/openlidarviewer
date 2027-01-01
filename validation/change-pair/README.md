@@ -78,7 +78,7 @@ across one cell. Cells with fewer than 4 points in either epoch are dropped.
 The tank floor is epoch-1 min-Z below 198 m. That area is 19,472 m<sup>2</sup>, against the document's stated
 bottom area of "approx. 2.1 ha", an independent check that the mask is the right feature.
 
-### What was excluded and what it cost
+### Exclusions
 
 | Exclusion | Cost |
 |---|---|

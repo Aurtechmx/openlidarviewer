@@ -55,7 +55,6 @@ Tools marked preview or experimental have limited scope or testing. Some figures
 - Read from the file (preview) reads every return in a profile's corridor from a streamed COPC scan and uses that read for the chart, the stations and the exports.
 - Station returns shows the returns behind one station: the percentile, the returns used and left out, and the heights the value falls between.
 - Line of sight (experimental) states whether a straight line between the two ends of a profile is clear, grazing, blocked or unknown over the terrain grid. See [profile-line-of-sight.md](../methods/profile-line-of-sight.md).
-
 - The Profile Workbench gives the distance between two returns: select one and point at another. It states the length in the section, the length in 3D, and the parts along the line, across it and in height.
 
 ### Building interiors

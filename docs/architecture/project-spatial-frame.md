@@ -101,9 +101,7 @@ being restored onto its own scan before any rebase.
 A raw `cloud.positions` read is correct by itself but does not say which frame
 it means. The buffer is the same `Float32Array` in every frame, so a site that
 means world coordinates and a site that means source-local coordinates are
-spelled identically, and a mistake between them leaves nothing in the code to
-review. The risk is unlabelled raw access, not the amount of raw access. Two
-mechanisms address it.
+spelled identically. Two mechanisms label the frame.
 
 Accessors, where one applies. `src/model/pointFrames.ts` holds
 `sourcePositions(cloud)` and `renderLocalPositions(chunk)`; both return the

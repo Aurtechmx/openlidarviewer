@@ -118,10 +118,9 @@ names them:
   than making a claim.
 
 A declared but degenerate vertical factor (zero, negative, non-finite) fails
-closed under every policy: the source is corrupt, and borrowing the horizontal
-factor would answer a question the file already answered wrongly.
+closed under every policy. The horizontal factor is not borrowed.
 
-## Seams inside routed consumers that still derive
+## Derivations inside routed consumers
 
 Every row above is routed. Two seams inside those consumers still hold their
 own derivation:
@@ -133,8 +132,8 @@ own derivation:
   DXF `$INSUNITS` default for an export taken before the CRS resolves.
 - `src/render/measure/volume.ts` and `stockpileVolume.ts` are pure geometry
   over source-local coordinates and hold no CRS at all. Their unit gate lives at
-  the call site, which is routed (row 4). They are correct un-migrated, and
-  handing them a context would be ceremony.
+  the call site, which is routed (row 4). They take no
+  context.
 
 ## Fail-closed behaviour
 

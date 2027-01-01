@@ -45,7 +45,7 @@ Read from `openlidarviewer-v0.7.0-alpha.1-source-20260922-2110.zip` (SHA-256 `1b
 | Scanner origin | `OrganizedRangeFrame.acquisitionPose`; `CloudMetadata.scannerOrigin` (PTX) | Declared origins for gridded sources. |
 | Posed E57 | `src/io/loadE57.ts` applies each scan's pose and appends scans in order | For unstructured multi-scan E57 the pose is applied and then discarded. Neither the per-scan pose nor per-point scan membership survives the load (OB-INT-02). |
 | PTX multi-block | `src/io/loadPtx.ts` | Grid frames carry per-block poses. `metadata.scannerOrigin` keeps only the first block's origin (`??=`). |
-| Coverage vocabulary | `TerrainCoverageMode = full \| resident-only \| sampled`; authority `measured \| preview \| withheld`; `SimulationInputBasis` | "How much of the source stood behind this" is already a declared field. `SimulationInputBasis` reuses the terrain vocabulary on purpose rather than adding a second enum. |
+| Coverage vocabulary | `TerrainCoverageMode = full \| resident-only \| sampled`; authority `measured \| preview \| withheld`; `SimulationInputBasis` | "How much of the source stood behind this" is already a declared field. `SimulationInputBasis` reuses the terrain vocabulary. |
 | Freshness | `src/science/analysisFreshness.ts` | Stamp-and-refuse on scan, classification or frame change, naming the fact that moved. |
 | Run records | `src/simulation/simulationRunRecord.ts` (`FieldSimulationKind` includes `'terrain-access'` and `'scan-rescue'`; SHA-256 via `render/measure/auditLog`) | Shape to follow for a reproducible run record. `terrain-access` and `scan-rescue` are enum values only, with no implementation. |
 | Rigid alignment | `src/registration/rigidSolve.ts` (Kabsch/Horn, scale fixed at 1, refuses degenerate input), `transformStore.ts` (non-destructive Float64 placement), `tiePointAlignment.ts`, `generalIcp.ts` | Staged, not reachable. Any pose alignment builds on these. |
@@ -121,9 +121,9 @@ type ObservationState =
 
 The hit fraction is `f = hit / (hit + pass)`. It is a statistic of ray outcomes, not an occupancy probability. It is named "hit fraction" everywhere it appears.
 
-Deliberate differences from a four-state model:
+Differences from a four-state model:
 
-- `OBSERVED_EMPTY` is evidence. It is distinct from `UNADDRESSED`. Collapsing the two is the specific error this subsystem exists to prevent, in either direction.
+- `OBSERVED_EMPTY` is evidence. It is distinct from `UNADDRESSED`. The two are never merged.
 - `NO_RETURN_PATH` is its own state. A no-return ray can come from a dark, specular or wet surface, from water or glass, or from a target beyond the instrument's range. It is never read as empty. This follows the rule already stated in `acquisitionCoverage.ts`.
 - `NOT_READ` is its own state. A `NOT_DECODED` cell, or an unread streaming node, is a fact about this session, not about the scene.
 - `PARTIAL` absorbs vegetation, fences, edges and mixed pixels. Without it, every tree is a "conflict".

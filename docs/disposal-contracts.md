@@ -47,7 +47,7 @@ disposal runs immediately. It is covered by `tests/appLifetime.test.ts`.
 | Renderer lost to a WebGL context loss | `Viewer._renderer` until recovery | Until `webglcontextrestored` | `recoverRenderCore()` (`contextRecovery.ts`) → `retireRenderer()`: stops its frame loop, drops its scene-object and canvas listeners; never `dispose()`, which would lose the restored context |
 | `requestAnimationFrame` loop | `Viewer` | Per Viewer instance | `viewer.dispose()` cancels the next frame |
 | ResizeObserver on the canvas parent | `Viewer` | Per Viewer instance | `viewer.dispose()` → `observer.disconnect()` |
-| COPC / EPT decode worker | `CopcWorkerClient` (created lazy in main.ts) | Page session: created on the first COPC or EPT open and reused by every scan after it | None on scan close. The warm decoder outlives each scan on purpose; `runtime.lifetime` disposes it on `pagehide` |
+| COPC / EPT decode worker | `CopcWorkerClient` (created lazy in main.ts) | Page session: created on the first COPC or EPT open and reused by every scan after it | None on scan close. The warm decoder outlives each scan; `runtime.lifetime` disposes it on `pagehide` |
 | Streaming heartbeat (`VisibleHeartbeat`, 200 ms) | `Viewer._streamingHeartbeat` | Per streaming scan, and only while the document is visible | `visibilitychange` to hidden clears the interval (resumes on visible); `viewer.detachStreamingCloud()` → `stop()` |
 | Streaming scheduler / renderer pair | `Viewer._streaming` | Per streaming scan | `viewer.detachStreamingCloud()` → scheduler.dispose() + renderer.dispose() |
 | HTTP range-source pending fetches | `HttpRangeSource` | Per streaming scan | `streamingSource.abort()` on detach |

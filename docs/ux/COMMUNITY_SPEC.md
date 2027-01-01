@@ -31,7 +31,7 @@ Design intent, shared with [PRINCIPLES.md](PRINCIPLES.md#design-intent):
 ## 1. Scope rules
 
 - CE-SCOPE-01 No new runtime dependencies. A development-only dependency
-  (an accessibility checker) is allowed only as decided in §12 (CE-ASK-04).
+  (an accessibility checker) is allowed only as §12 states (CE-ASK-04).
 - CE-SCOPE-02 Preferences and test hooks keep working. Persisted keys, DOM
   ids and `data-*` hooks keep working. Where one must change, a migration and a
   test ship with it (CE-ASK-03).
@@ -133,7 +133,7 @@ CE-EXIT-01 adds only its named Back label.
 
 ## 5. Labs become Analyse pages
 
-Lab results no longer reopen in modals (CE-ASK-07), following the surface rule
+Lab results open as pages (CE-ASK-07), following the surface rule
 in [PRINCIPLES.md](PRINCIPLES.md#where-does-this-go): a surface people keep
 open while looking at the point cloud is not a modal.
 
@@ -344,13 +344,13 @@ must be empty.
 
 ## 12. Decisions
 
-- CE-ASK-01 Mode tabs (decided). A mode tab opens the mode home, whose first row is `Continue: <page>` when a page is remembered (CE-MODE-01).
-- CE-ASK-02 Duplicates (decided). No duplicate control is removed this release. Every duplicate uses the registry label; Frame stays in the dock and the NavBar, both labelled from `camera.frame-all`.
-- CE-ASK-03 Persisted keys and selectors (decided). All are kept. Any unavoidable change ships with a migration and a test.
-- CE-ASK-04 Accessibility checker dependency (decided). `@axe-core/playwright` is added as a development-only dependency.
-- CE-ASK-05 Unused font package (decided). `@fontsource-variable/inter` is removed.
-- CE-ASK-06 Visual identity (decided). Out of scope for this specification.
-- CE-ASK-07 Labs as pages (decided). Labs become Analyse pages in C3, and the results shelf routes their results to those pages. This supersedes reopening lab results in modals.
+- CE-ASK-01 Mode tabs. A mode tab opens the mode home, whose first row is `Continue: <page>` when a page is remembered (CE-MODE-01).
+- CE-ASK-02 Duplicates. No duplicate control is removed. Every duplicate uses the registry label; Frame stays in the dock and the NavBar, both labelled from `camera.frame-all`.
+- CE-ASK-03 Persisted keys and selectors. All are kept. Any unavoidable change ships with a migration and a test.
+- CE-ASK-04 Accessibility checker dependency. `@axe-core/playwright` is added as a development-only dependency.
+- CE-ASK-05 Unused font package. `@fontsource-variable/inter` is removed.
+- CE-ASK-06 Visual identity. Out of scope for this specification.
+- CE-ASK-07 Labs as pages. Labs become Analyse pages in C3, and the results shelf routes their results to those pages.
 
 ## 13. Phases
 

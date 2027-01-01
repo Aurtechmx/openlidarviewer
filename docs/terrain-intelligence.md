@@ -145,7 +145,7 @@ points read of a truncated file". When a sample of them was analysed, they read
 the points read of a truncated file". The Light and Dark map sheets read "not
 stated, see analysed basis".
 
-## What confidence means (and what it does not)
+## What confidence means
 
 Per-cell confidence is calibrated against measured error rather than asserted. The
 held-out ground returns give a measured vertical error, and the confidence is
