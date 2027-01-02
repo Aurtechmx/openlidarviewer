@@ -362,14 +362,10 @@
   letter-spacing: 0.02em; white-space: normal; max-width: 260px; width: max-content;
   line-height: 1.2;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5), 0 0 14px var(--ui-accent-a0p14);
-  /* `pointer-events: none` while hidden: the layer persists at its LAST
-   * shown position between hovers (it is created once, lazily, then
-   * repositioned rather than removed), so leaving hit-testing on here would
-   * silently block clicks on whatever now sits under that stale spot.
-   * `.olv-tip-layer--visible` turns it back on — real hit-testing while
-   * actually shown, which is also what confirms this really is the
-   * topmost paint (see tests/e2e/controlExplanations.spec.ts's
-   * `elementFromPoint` assertion). */
+  /* The layer takes no pointer input, shown or hidden: it covers controls
+   * next to its own, and a click on one of those belongs to that control.
+   * A tip shown by a long press is the exception: a tap on it closes it
+   * and must not reach the control below. */
   opacity: 0; pointer-events: none; z-index: var(--z-popover);
   transition: opacity 140ms var(--ease-standard);
 }
@@ -390,7 +386,8 @@
   border-right: 0.5px solid var(--ui-accent-a0p42);
   border-bottom: 0.5px solid var(--ui-accent-a0p42);
 }
-.olv-tip-layer--visible { opacity: 1; pointer-events: auto; }
+.olv-tip-layer--visible { opacity: 1; }
+.olv-tip-layer--visible.olv-tip-layer--held { pointer-events: auto; }
 @media (hover: none) {
   /* Touch devices: no hover, so tipLayer.ts never shows this from a pointer
    * event — kept here too as a static backstop against any drift. */

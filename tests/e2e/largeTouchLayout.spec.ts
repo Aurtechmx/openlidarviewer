@@ -265,6 +265,8 @@ for (const size of [{ width: 1280, height: 800 }, { width: 1024, height: 768 }])
         await new Promise((res) => setTimeout(res, 700));
         const layer = document.querySelector('.olv-tip-layer');
         const shown = Boolean(layer?.classList.contains('olv-tip-layer--visible')) && getComputedStyle(layer!).display !== 'none';
+        // A tap on the tip closes it and does not reach the control below.
+        const takesTap = getComputedStyle(layer!).pointerEvents === 'auto';
         anchor.dispatchEvent(new PointerEvent('pointerup', at));
         anchor.dispatchEvent(new PointerEvent('pointerout', at));
         anchor.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
@@ -272,9 +274,10 @@ for (const size of [{ width: 1280, height: 800 }, { width: 1024, height: 768 }])
         // A short tap afterwards dismisses the tip and activates normally.
         document.body.dispatchEvent(new PointerEvent('pointerdown', { ...at, clientX: 5, clientY: 5 }));
         const hiddenAfterTap = !layer?.classList.contains('olv-tip-layer--visible');
-        return { shown, stillShown, activated, hiddenAfterTap, text: layer?.textContent ?? '' };
+        return { shown, takesTap, stillShown, activated, hiddenAfterTap, text: layer?.textContent ?? '' };
       });
       expect(result.shown).toBe(true);
+      expect(result.takesTap).toBe(true);
       expect(result.text.length).toBeGreaterThan(0);
       expect(result.stillShown).toBe(true);
       expect(result.activated).toBe(0);

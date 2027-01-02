@@ -50,8 +50,7 @@ let activeAnchor: HTMLElement | null = null;
 let liftedTitle: string | null = null;
 /**
  * The control last pressed with the mouse. Its tip stays hidden until the
- * pointer leaves it: the shown layer takes pointer input, so a tip left up
- * after a press covers whatever sits under it until the pointer moves.
+ * pointer leaves it, so that it does not cover what the press opened.
  */
 let pressedAnchor: HTMLElement | null = null;
 
@@ -115,7 +114,8 @@ function reposition(doc: Document): void {
   applyPosition(layerEl, pos);
 }
 
-function showTip(doc: Document, anchor: HTMLElement, fromPointer: boolean): void {
+/** Show the tip of `anchor`. `held`: a long press shows it, and a tap on it closes it. */
+function showTip(doc: Document, anchor: HTMLElement, fromPointer: boolean, held = false): void {
   if (anchor !== activeAnchor) restoreTitle();
   const text = tipText(anchor);
   // A held press can outlive its control.
@@ -127,6 +127,7 @@ function showTip(doc: Document, anchor: HTMLElement, fromPointer: boolean): void
   const layer = ensureLayer(doc);
   layer.textContent = text;
   layer.classList.add('olv-tip-layer--visible');
+  layer.classList[held ? 'add' : 'remove']('olv-tip-layer--held');
   activeAnchor = anchor;
   watchAnchor(doc);
   reposition(doc);
@@ -147,7 +148,7 @@ export function hideTip(): void {
  * Hide the tip when its control sits inside `root`, a panel that is going
  * away, and put back a title lifted for it. A panel hidden under a still
  * pointer gets no pointer-exit event in every browser (Firefox sends none),
- * so its tip would stay up over whatever replaced it and take its clicks.
+ * so its tip would stay up over whatever replaced it.
  * A tip on a control outside `root` is left alone.
  */
 export function hideTipWithin(root: Node): void {
@@ -220,7 +221,7 @@ export function installTipLayer(doc: Document): void {
     pressAt = { x: pe.clientX, y: pe.clientY };
     pressTimer = setTimeout(() => {
       pressTimer = null;
-      showTip(doc, anchor, false);
+      showTip(doc, anchor, false, true);
       swallowClick = Boolean(activeAnchor);
     }, LONG_PRESS_MS);
   });

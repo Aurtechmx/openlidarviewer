@@ -245,6 +245,7 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - A traced floor plan states the width of its traced lines and its cell size. v0.7.2 called that width a measured wall thickness.
 - A scan name too long for one line stays on the page in the space, terrain and scan reports. The title block of the floor plan sheet shortens a long name in the middle.
 - The coordinate system and capture type menus keep the keyboard focus after a pick.
+- A button under a tooltip takes the first click. v0.7.2 lost that click when the tooltip belonged to the control with the keyboard focus.
 - When the floor plan could not be drawn, the space report gives the reason.
 - A point list that names its fourth column `i` opens with a load warning that the column was not read, and how to name it if it holds intensity.
 - An XYZ or CSV point list whose column order changes after rows of data, or whose appended parts declare different coordinate systems or units, is refused. v0.7.2 read it with the first part's columns or CRS.
