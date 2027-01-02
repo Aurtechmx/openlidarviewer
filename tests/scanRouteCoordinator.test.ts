@@ -205,7 +205,7 @@ describe('scan route coordinator', () => {
       frame: { ...h.deps.frame, basename: () => 'east', layerName: (id: string) => names[id] ?? null },
       geometry: { ...h.deps.geometry, ownSource: () => sources['scan-1'], sourceOf: (id: string) => sources[id] ?? null },
     };
-    h.geometry.gathered = { ...h.geometry.gathered!, sourceEpochs: { 'scan-1': 1, 'scan-2': 1 }, clip: { kept: 3, keptSources: [sources['scan-1']] } };
+    h.geometry.gathered = { ...h.geometry.gathered!, sourceEpochs: { 'scan-1': 1, 'scan-2': 1 }, clip: { kept: 3, mode: 'keep-inside', keptSources: [sources['scan-1']] } };
     const c = createScanRouteCoordinator(h.deps);
     c.beginScan(true);
     expect(h.view.showSpace.mock.calls.at(-1)).toHaveLength(2);
@@ -835,7 +835,7 @@ describe('the space and object density follow the gather scale rule', () => {
 
   it('a clipped interior scales to the points the clip kept and still shows every loaded point', () => {
     const h = harness({ detect: 'interior' });
-    h.geometry.gathered = { positions: box(400), residentOnly: false, totalPoints: 2000, clip: { kept: 400 } };
+    h.geometry.gathered = { positions: box(400), residentOnly: false, totalPoints: 2000, clip: { kept: 400, mode: 'keep-inside' } };
     createScanRouteCoordinator(h.deps).beginScan(true);
     const s = lastSpace(h);
     expect(s.quality.sampledPointCount).toBe(400);
@@ -873,7 +873,7 @@ describe('the space and object density follow the gather scale rule', () => {
   it('a strided clipped read names the clip box in the caveat', () => {
     const h = harness({ detect: 'interior' });
     // The clip kept 2000 of 8000; stride 4 over those: 500 read, 100 Withheld.
-    h.geometry.gathered = { positions: box(400), residentOnly: false, totalPoints: 8000, clip: { kept: 2000 }, withheldExcludedCount: 100 };
+    h.geometry.gathered = { positions: box(400), residentOnly: false, totalPoints: 8000, clip: { kept: 2000, mode: 'keep-inside' }, withheldExcludedCount: 100 };
     createScanRouteCoordinator(h.deps).beginScan(true);
     const s = lastSpace(h);
     expect(s.quality.sourcePointCount).toBe(8000);
@@ -884,7 +884,7 @@ describe('the space and object density follow the gather scale rule', () => {
 
   it('an object report reads the same scale for its spacing and shows every loaded point', () => {
     const h = harness({ detect: 'object' });
-    h.geometry.gathered = { positions: box(400), residentOnly: false, totalPoints: 2000, clip: { kept: 500 }, withheldExcludedCount: 100 };
+    h.geometry.gathered = { positions: box(400), residentOnly: false, totalPoints: 2000, clip: { kept: 500, mode: 'keep-inside' }, withheldExcludedCount: 100 };
     const c = createScanRouteCoordinator(h.deps);
     c.beginScan(true);
     const space = c.spaceExport()!.space as unknown as Space;
@@ -902,7 +902,7 @@ describe('the space or object report follows the clip box in force', () => {
   const CLIP_NOTE = 'the ones the clip box keeps';
   const caveatOf = (s: Space) => s.reasons.find((r) => /scaled from a/.test(r)) ?? '';
   // 400 measured of 1,600 kept by a clip over 8,000 loaded: stride 4 under the clip.
-  const clipped = (): RouteGeometry => ({ positions: box(400), residentOnly: false, totalPoints: 8000, clip: { kept: 1600 } });
+  const clipped = (): RouteGeometry => ({ positions: box(400), residentOnly: false, totalPoints: 8000, clip: { kept: 1600, mode: 'keep-inside' } });
   // 400 measured of 8,000 loaded with no clip: stride 20, a different point set.
   const whole = (): RouteGeometry => ({ positions: box(400).map((v) => v * 3), residentOnly: false, totalPoints: 8000 });
 
@@ -917,6 +917,16 @@ describe('the space or object report follows the clip box in force', () => {
     c.setTypeOverride('interior');
     return { h, c };
   }
+
+  it('the export context holds the clip box its points were read under', () => {
+    const { h, c } = clippedInterior();
+    expect(c.spaceExport()!.clip).toEqual({ kept: 1600, total: 8000, mode: 'keep-inside' });
+    h.frame.clip = '';
+    h.geometry.gathered = whole();
+    c.remeasureForClip();
+    vi.advanceTimersByTime(CLIP_REMEASURE_DEBOUNCE_MS);
+    expect(c.spaceExport()!.clip).toBeUndefined();
+  });
 
   it('turning the clip off measures the report again, with no clip-box note', () => {
     const { h, c } = clippedInterior();

@@ -167,3 +167,56 @@ describe('ObjectPanel — floor-plan export options control', () => {
     expect(panel.floorPlanOptions().snapMode).toBe('auto');
   });
 });
+
+describe('floor plan preview freshness', () => {
+  it('clears the visible summary when the walls or adaptive band change', async () => {
+    const { root, panel } = await makeInteriorPanel();
+    const show = () => panel.showFloorPlanSummary({
+      band: 'good', bandLabel: 'Good', walls: 5, roomCount: 2, roomsLabel: '2', openings: 1, weakWallPct: 0,
+    });
+    show();
+    expect(root.textContent).toContain('Floor plan confidence');
+    selectRadio(root, 'off');
+    expect(root.textContent).not.toContain('Floor plan confidence');
+    show();
+    const toggle = root.find(e => e.className === 'olv-fp-toggle-input')!;
+    toggle.checked = false;
+    toggle.dispatch('change');
+    expect(root.textContent).not.toContain('Floor plan confidence');
+  });
+
+  it('offers the aggregate PDF but withholds a plan until a single storey is selected', async () => {
+    const { ObjectPanel } = await import('../src/ui/ObjectPanel');
+    const { spaceMetrics } = await import('../src/terrain/spaceMetrics');
+    const space = spaceMetrics(room(), { upAxis: 'z', spaceKind: 'interior' });
+    const levels = [
+      { floorM: 0, lowM: null, highM: 2.7 }, { floorM: 2.9, lowM: 2.7, highM: null },
+    ];
+    let active: number | null = null;
+    let plans = 0;
+    const panel = new ObjectPanel({
+      levels: () => ({ levels, active }),
+      onExportFloorPlan: async () => { plans++; },
+      onExportReport: async () => {},
+    });
+    const root = panel.element as unknown as FakeEl;
+    const button = (text: string) => root.find(e => e.tagName === 'button' && e.textContent === text)!;
+    panel.showSpace({ ...space, levels, storyCount: 2 }, null);
+    expect(panel.floorPlanNeedsLevel()).toBe(true);
+    expect(button('Space report (PDF)').disabled).toBe(false);
+    expect(button('Floor plan preview').disabled).toBe(true);
+    button('Floor plan preview').dispatch('click');
+    expect(plans).toBe(0);
+    expect(root.textContent).toContain('Choose a level above');
+    active = 0;
+    panel.showSpace({ ...space, storyCount: 1 }, null);
+    expect(panel.floorPlanNeedsLevel()).toBe(false);
+    expect(button('Floor plan preview').disabled).toBe(false);
+    button('Floor plan preview').dispatch('click');
+    expect(plans).toBe(1);
+    active = null;
+    panel.showSpace({ ...space, levels, storyCount: 2 }, null);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(button('Floor plan preview').disabled).toBe(true);
+  });
+});

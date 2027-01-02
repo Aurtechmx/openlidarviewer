@@ -20,6 +20,7 @@
  * against fakes.
  */
 import { truncationOf, truncationText, type Truncation } from '../io/truncation';
+import type { AnalysedClip } from '../terrain/export/analysedBasis';
 import { mercatorGridOfContext, verticalMetresPerUnit, type SpatialContext } from '../geo/SpatialContext';
 import { knownUnit } from '../units/units';
 import { classifyScanShape, type ScanShape, type SpaceKind } from '../terrain/scanShape';
@@ -183,7 +184,7 @@ export interface RouteGeometry {
    * Present when a clip box was on: the gather holds only points it keeps.
    * `keptSources` lists the layers (by source object) it keeps any point of.
    */
-  readonly clip?: { readonly kept: number; readonly keptSources?: readonly object[] };
+  readonly clip?: { readonly kept: number; readonly mode: AnalysedClip['mode']; readonly keptSources?: readonly object[] };
   /** Gathered points left out as Withheld; they count as read. */
   readonly withheldExcludedCount?: number;
   /** The layers the gather read, keyed by cloud id. */
@@ -368,6 +369,8 @@ export interface SpaceExportContext {
   readonly coverageNote?: string;
   /** The routed scan's points read and declared; absent for a complete read. */
   readonly truncation?: Truncation;
+  /** The clip box the points were read under; absent with no clip. */
+  readonly clip?: AnalysedClip;
 }
 
 /** What a settled streaming poll can tell the route about the resident cloud. */
@@ -393,8 +396,8 @@ interface ReportInputs {
    * read and left out. Scales density and spacing only.
    */
   readonly densitySourceCount: number;
-  /** Whether a clip box limited `densitySourceCount`. */
-  readonly clipped: boolean;
+  /** The clip box that limited `densitySourceCount`; absent with no clip. */
+  readonly clip?: AnalysedClip;
   readonly residentOnly: boolean;
   /** The layers the gather read, keyed by cloud id. */
   readonly sourceEpochs?: Readonly<Record<string, number>>;
@@ -603,7 +606,7 @@ export function createScanRouteCoordinator(deps: ScanRouteCoordinatorDeps): Scan
       hasRgb: inputs.hasRgb,
       sourcePointCount: inputs.totalPoints,
       densitySourceCount: inputs.densitySourceCount,
-      densitySourceClipped: inputs.clipped,
+      densitySourceClipped: inputs.clip !== undefined,
       residentOnly: inputs.residentOnly,
     });
     const object =
@@ -646,6 +649,7 @@ export function createScanRouteCoordinator(deps: ScanRouteCoordinatorDeps): Scan
       ...(inputs.storedUpAxis ? { storedUpAxis: inputs.storedUpAxis } : {}),
       basename: frame.basename() || 'scan',
       ...(combinedWith.length > 0 ? { combinedWith } : {}),
+      ...(inputs.clip ? { clip: inputs.clip } : {}),
       ...((t) => (t ? { coverageNote: truncationText(t), truncation: t } : {}))(truncationOf({ metadata: { truncation: frame.truncation?.() ?? undefined } })),
     };
   }
@@ -710,7 +714,7 @@ export function createScanRouteCoordinator(deps: ScanRouteCoordinatorDeps): Scan
         // Under a clip the points kept, less the share left out as Withheld,
         // which the gather read: the same rule as the terrain density scale.
         densitySourceCount: gatherReportSourceCount(points.length / 3, gathered),
-        clipped: gathered.clip != null,
+        ...(gathered.clip ? { clip: { kept: gathered.clip.kept, total: gathered.totalPoints, mode: gathered.clip.mode } } : {}),
         residentOnly: gathered.residentOnly,
         ...(gathered.sourceEpochs ? { sourceEpochs: gathered.sourceEpochs, contributors: contributorsOf(gathered) } : {}),
       });

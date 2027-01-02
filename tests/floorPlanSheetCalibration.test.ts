@@ -9,8 +9,8 @@
  *      L-shaped room (10 × 8 bbox, 68 m² actual) must print ~68, not 80.
  *   2. WALL POCHÉ reads at a realistic thickness: the RENDERED wall rounds up
  *      to the 0.10 m architectural minimum (a stud wall is ≥ ~0.09 m; the
- *      trace's 5 cm cell-floor strip reads toy-like), while the MEASURED
- *      value stays in the footer.
+ *      trace's 5 cm cell-floor strip reads toy-like), while the width of
+ *      the traced line stays in the footer.
  *   3. DIMENSION LINES (architectural convention): overall width above the
  *      plan and depth on its left, with extension lines and 45° ticks.
  */
@@ -88,7 +88,7 @@ describe('wall poché — rendered thickness rounds up to the 0.10 m minimum', (
 
   it('the rendered poché (strip + symmetric stroke) reads ≥ 0.10 m on the sheet', () => {
     // Recover the sheet scale from the scale bar (px width / labelled metres),
-    // then check measured strip + stroke ≥ the architectural minimum.
+    // then check traced strip + stroke ≥ the architectural minimum.
     const bar = svg.match(/<rect x="[\d.]+" y="[\d.]+" width="([\d.]+)" height="6"/);
     const barLabel = svg.match(/>(\d+) m<\/text>/);
     expect(bar && barLabel).toBeTruthy();
@@ -101,10 +101,11 @@ describe('wall poché — rendered thickness rounds up to the 0.10 m minimum', (
     expect(renderedM).toBeGreaterThanOrEqual(MIN_WALL_RENDER_M * 0.98);
   });
 
-  it('keeps the MEASURED thickness in the footer via the honest rounding note', () => {
+  it('gives the width of the traced line in the footer, with the cell it comes from', () => {
     expect(svg).toMatch(/Wall poché drawn at the 0\.10 m architectural minimum/);
-    expect(svg).toMatch(/measured thickness ~0\.0\d m/);
-    // The note carries the model's own measured value, not a fabricated one.
+    expect(svg).toMatch(/traced line width ~0\.0\d m \(cell 0\.0\d m\)/);
+    expect(svg).not.toMatch(/measured thickness/);
+    // The note carries the model's own line width.
     expect(svg).toContain(`~${(model.wallThicknessM as number).toFixed(2)} m`);
   });
 });

@@ -24,14 +24,16 @@
  */
 
 import { cssColor, sheetTokens, type SheetRgb } from '../../../export/sheetKit/tokens';
-import { OBSERVED_FRAC_MIN, type FloorPlanModel, type FloorPlanNote } from './extractFloorPlan';
-import { FLOOR_PLAN_TEXT, type FloorPlanKey } from '../../../i18n/deliverables/floorPlan';
+import { OBSERVED_FRAC_MIN, type FloorPlanModel } from './extractFloorPlan';
+import { englishPlanWords, planReasons, planWords, type PlanWords } from './planWords';
+import { planBasisLines, type ScanBasis } from '../scanBasis';
+import type { FloorPlanKey } from '../../../i18n/deliverables/floorPlan';
 import { ENGLISH, type ExportLocale } from '../../../i18n/exportLocale';
-import { fill } from '../../../i18n/message';
-import { fixed, grouped, withDecimalMark, type NumberStyle } from '../../../i18n/numberStyle';
+import { withDecimalMark } from '../../../i18n/numberStyle';
 /** The session's sheet style, read by the caller that loads this chunk. */
 export { sheetStyle } from '../../../render/measure/mapSheetExportOptions';
 export { exportLocale } from '../../../i18n/exportLocale';
+export { englishPlanWords, planNoteText } from './planWords';
 import { ringSignedArea, type Ring } from './vectorize';
 import { footForScale, INTERNATIONAL_FOOT, type FootUnit } from '../../spaceMetrics';
 import type { LinearUnitScale } from '../../../units/units';
@@ -46,24 +48,6 @@ interface FooterLine {
   readonly en: string;
 }
 
-/** The sheet's words and number writer for one draw. */
-interface PlanWords {
-  readonly lang: ExportLocale['lang'];
-  readonly style: NumberStyle;
-  readonly t: (key: FloorPlanKey, params?: Record<string, string | number>) => string;
-  readonly fx: (v: number, digits: number) => string;
-}
-
-function planWords(locale: ExportLocale): PlanWords {
-  const catalog = FLOOR_PLAN_TEXT[locale.lang];
-  return {
-    lang: locale.lang,
-    style: locale.numberStyle,
-    t: (key, params) => fill(catalog[key], params, key),
-    fx: (v, digits) => fixed(locale.numberStyle, v, digits),
-  };
-}
-
 /**
  * The words of the sheet being drawn. Set for one synchronous draw and put
  * back after, as the sheet colours are, so the unit helpers need no extra
@@ -76,62 +60,6 @@ const toFeet = (m: number): number => m * foot.perMetre;
 const toSqFeet = (m2: number): number => m2 * foot.perMetre * foot.perMetre;
 /** The square-foot symbol: the sheet language's, or "US ft²" for the US survey foot. */
 const sqFootLabel = (): string => (foot === INTERNATIONAL_FOOT ? words.t('sqft') : `${foot.label}²`);
-
-/**
- * One extraction note in the sheet's language. Said in English it is the
- * sentence the extractor wrote; a test holds the two equal.
- */
-export function planNoteText(n: FloorPlanNote, w: PlanWords = words): string {
-  const { t, fx } = w;
-  const int = (v: number): string => grouped(w.style, v);
-  const adapted = (a: boolean): string => (a ? t('bandAdapted') : '');
-  switch (n.code) {
-    case 'too-few': return t('tooFew', { n: int(n.n), min: int(n.min) });
-    case 'unit-unverified': return t('unitUnverified', { low: fx(0.7, 1), high: fx(1.8, 1) });
-    case 'grid-not-ground': return t('gridNotGround', { grid: n.grid });
-    case 'no-wall-height': return t('noWallHeight');
-    case 'slice-sparse': return t('sliceSparse');
-    case 'no-outline': return t('noOutline');
-    case 'suitability': return t('suitability');
-    case 'openings': return t('openings');
-    case 'line-walls': return t('lineWalls', { low: fx(n.low, 1), high: fx(n.high, 1), residual: int(n.residualMm) });
-    case 'line-one-face': return t('lineOneFace', { count: int(n.count), of: int(n.of) });
-    case 'line-openings': return t('lineOpenings', { doors: int(n.doors), windows: int(n.windows) });
-    case 'line-angled': return t('lineAngled', { count: int(n.count) });
-    case 'line-rest': return t('lineRest', { pct: int(n.pct) });
-    case 'line-no-rooms': return t('lineNoRooms');
-    case 'line-coverage': return t('lineCoverage', { pct: int(n.pct) });
-    case 'line-bare': return t('lineBare', { area: fx(n.area, 0) });
-    case 'line-floor': return t('lineFloor', { above: fx(n.above, 1) });
-    case 'band-none': return t('bandNone');
-    case 'band-floor': return t('bandFloor', { low: fx(n.low, 1), high: fx(n.high, 1), adapted: adapted(n.adapted) });
-    case 'band-estimated': return t('bandEstimated', { low: fx(n.low, 1), high: fx(n.high, 1), adapted: adapted(n.adapted) });
-    case 'stray': return t('stray', { count: int(n.count) });
-    case 'snap-off': return t('snapOff');
-    case 'snap-forced': return t('snapForced');
-    case 'snap-axes': return t('snapAxes');
-    case 'snap-none': return t('snapNone');
-    case 'snap-lost': return t('snapLost');
-    case 'echo': return t('echo', { thickness: fx(n.thickness, 2), removed: fx(n.removed, 1) });
-    case 'demoted': return t('demoted', { count: n.count });
-    case 'contents': {
-      const lead = t('contentsFound', { found: n.found });
-      if (n.drawn <= 0) return t('contentsNone', { lead });
-      const undrawn = n.found - n.drawn;
-      return undrawn > 0 ? t('contentsSome', { lead, drawn: n.drawn, undrawn }) : t('contentsAll', { lead });
-    }
-    case 'wall-graph': return t('wallGraph', { nodes: n.nodes, edges: n.edges });
-    case 'rooms': return t('rooms', { count: n.count, doorways: n.doorways > 0 ? t('roomsDoorways', { n: n.doorways }) : '' });
-    case 'open-plan': return t('openPlan', { area: fx(n.area, 0) });
-    case 'unsegmented': return t('unsegmented');
-    case 'gaps': return t('gaps', { doorways: n.doorways, unknown: n.unknown, tail: n.shown < n.unknown ? t('gapsShown', { shown: n.shown }) : t('gapsEnd') });
-  }
-}
-
-/** The English words, for tests that hold the notes to the extractor's sentences. */
-export function englishPlanWords(): PlanWords {
-  return planWords(ENGLISH);
-}
 
 export interface FloorPlanSvgOptions {
   /** Title printed at the top of the sheet (e.g. the scan name). */
@@ -148,6 +76,8 @@ export interface FloorPlanSvgOptions {
   readonly dateText?: string;
   /** The language and number style to write the sheet in; English when absent. */
   readonly locale?: ExportLocale;
+  /** What the plan was made from, when that is not one whole scan. */
+  readonly basis?: ScanBasis | null;
 }
 
 /** Near-black architectural ink — the sheet is always a white print sheet
@@ -187,7 +117,7 @@ function planInkFor(style: 'light' | 'dark'): PlanInk {
  * Minimum RENDERED wall (poché) thickness, metres. A typical stud wall is
  * ≥ ~0.09 m; the trace's 5 cm cell-floor strip reads toy-like at sheet scale,
  * so the drawn poché is rounded UP to this minimum (the stroke symmetrically
- * widens the traced strip). The MEASURED thickness stays in the footer —
+ * widens the traced strip). The width of the traced line stays in the footer —
  * rendering convention, never a measurement claim.
  */
 export const MIN_WALL_RENDER_M = 0.1;
@@ -451,8 +381,8 @@ function floorPlanSvgDrawn(model: FloorPlanModel, opts: FloorPlanSvgOptions): st
 
   // Rendered-poché rounding (see MIN_WALL_RENDER_M): computed up front so the
   // footer can carry the honest note when the rounding fires.
-  const measuredWallM = model.wallThicknessM ?? Math.max(model.cellSizeM, 0.05);
-  const pocheRounded = !fitted && model.wallRings.length > 0 && measuredWallM < MIN_WALL_RENDER_M;
+  const lineWidthM = model.wallThicknessM ?? Math.max(model.cellSizeM, 0.05);
+  const pocheRounded = !fitted && model.wallRings.length > 0 && lineWidthM < MIN_WALL_RENDER_M;
 
   // ── Wall confidence partition: OUTER rings observed below the threshold
   //    render as yellow-tinted poché ("interpolated from sparse evidence");
@@ -522,13 +452,14 @@ function floorPlanSvgDrawn(model: FloorPlanModel, opts: FloorPlanSvgOptions): st
   const en = englishPlanWords();
   const said = (key: FloorPlanKey, params?: Record<string, string | number>): FooterLine =>
     ({ text: t(key, params), en: en.t(key, params) });
-  const modelLines: FooterLine[] =
-    (words.lang === 'en' && words.style === 'point') || !model.notes || model.notes.length !== model.reasons.length
-      ? model.reasons.map((r) => ({ text: r, en: r }))
-      : model.notes.map((n, i) => ({ text: planNoteText(n), en: model.reasons[i] }));
-  const footerReasons: FooterLine[] = [said('experimental'), ...modelLines];
+  const modelLines: FooterLine[] = planReasons(model, words).map((text, i) => ({ text, en: model.reasons[i] }));
+  // What the plan was made from comes before what was found in it.
+  const basis = opts.basis ?? {};
+  const basisEn = planBasisLines(basis, model);
+  const basisLines: FooterLine[] = planBasisLines(basis, model, opts.locale).map((text, i) => ({ text, en: basisEn[i] }));
+  const footerReasons: FooterLine[] = [said('experimental'), ...basisLines, ...modelLines];
   if (pocheRounded) {
-    footerReasons.push(said('pocheMin', { min: words.fx(MIN_WALL_RENDER_M, 2), measured: words.fx(measuredWallM, 2) }));
+    footerReasons.push(said('pocheMin', { min: words.fx(MIN_WALL_RENDER_M, 2), line: words.fx(lineWidthM, 2), cell: words.fx(model.cellSizeM, 2) }));
   }
   if (regionAreasM2.length > 0) {
     footerReasons.push(said('regions', { list: regionAreasM2.map((a) => areaShort(a, unitSystem)).join(words.style === 'comma' ? '; ' : ', ') }));
@@ -537,9 +468,12 @@ function floorPlanSvgDrawn(model: FloorPlanModel, opts: FloorPlanSvgOptions): st
   // the region mask, doors kept distinct, unknown gaps never closed). Printed
   // ONLY for the 'rooms' outcome — the open-space / unsegmented cases print an
   // honest single line instead of a fabricated numbered schedule.
+  const uncertain = model.rooms.some(room => room.uncertainDivider);
+  const roomArea = (room: FloorPlanModel['rooms'][number]) =>
+    (room.uncertainDivider ? '~' : '') + areaShort(room.areaM2, unitSystem);
   if (model.rooms.length > 0) {
-    footerReasons.push(said(fitted ? 'lineSchedule' : 'schedule', {
-      list: model.rooms.map((r, i) => t('scheduleItem', { i: i + 1, area: areaShort(r.areaM2, unitSystem) })
+    footerReasons.push(said(uncertain ? 'uncertainSchedule' : fitted ? 'lineSchedule' : 'schedule', {
+      list: model.rooms.map((r, i) => t('scheduleItem', { i: i + 1, area: roomArea(r) })
         + (r.sizeM ? ` (${roomSizeLabel(r.sizeM, unitSystem)})` : '')).join(' · '),
     }));
   } else if (model.roomSegmentation === 'open-space') {
@@ -620,11 +554,11 @@ function floorPlanSvgDrawn(model: FloorPlanModel, opts: FloorPlanSvgOptions): st
     //    traced strip symmetrically so the RENDERED wall thickness rounds up
     //    to the 0.10 m architectural minimum (MIN_WALL_RENDER_M) — a 5 cm
     //    cell-floor trace reads toy-like otherwise. Geometry is untouched, a
-    //    1 m doorway loses at most ~2.5 cm per jamb, the measured thickness
+    //    1 m doorway loses at most ~2.5 cm per jamb, the traced line width
     //    stays in the footer, and walls already at/above the minimum keep a
     //    hairline outline only. ──
-    const renderWallM = Math.max(measuredWallM, MIN_WALL_RENDER_M);
-    const strokeWallM = pocheRounded ? renderWallM - measuredWallM : 0.02;
+    const renderWallM = Math.max(lineWidthM, MIN_WALL_RENDER_M);
+    const strokeWallM = pocheRounded ? renderWallM - lineWidthM : 0.02;
     const wallStrokePx = fitted ? 0.3 : Math.max(1, Math.min(6, strokeWallM * scale));
     if (strongRings.length > 0) {
       parts.push(
@@ -724,7 +658,7 @@ function floorPlanSvgDrawn(model: FloorPlanModel, opts: FloorPlanSvgOptions): st
     if (model.rooms.length > 0) {
       const labels: string[] = [];
       model.rooms.forEach((room, i) => {
-        const txt = words.t('roomLabel', { i: i + 1, area: areaShort(room.areaM2, unitSystem) });
+        const txt = words.t('roomLabel', { i: i + 1, area: roomArea(room) });
         const wPx = txt.length * 5.6 + 6;
         let rMinX = Infinity, rMinY = Infinity, rMaxX = -Infinity, rMaxY = -Infinity;
         for (const [x, y] of room.ring) {
@@ -820,7 +754,7 @@ function floorPlanSvgDrawn(model: FloorPlanModel, opts: FloorPlanSvgOptions): st
     // polygon's own region) — NEVER the bbox product, which would overstate
     // an L-shaped or partially scanned interior.
     let floorAreaTxt = '';
-    if (roomsTotal !== null) floorAreaTxt = ` · ${words.t('roomsTotal', { area: areaLabel(roomsTotal, unitSystem) })}`;
+    if (roomsTotal !== null) floorAreaTxt = ` · ${words.t('roomsTotal', { area: (uncertain ? '~' : '') + areaLabel(roomsTotal, unitSystem) })}`;
     else if (model.floorAreaM2 != null) floorAreaTxt = words.t('floorAreaInline', { area: areaLabel(model.floorAreaM2, unitSystem) });
     const overallLine = words.t('overall', { w: lengthLabel(model.widthM, unitSystem), d: lengthLabel(model.depthM, unitSystem) });
     // The scale bar sits at the right end of the same row. The line keeps its
@@ -917,7 +851,7 @@ function floorPlanSvgDrawn(model: FloorPlanModel, opts: FloorPlanSvgOptions): st
       (sheetBarText ? words.t('scaleBar', { bar: sheetBarText }) : '');
     const dateTxt = (opts.dateText ?? new Date().toISOString().slice(0, 10)).trim();
     let areaTxt = words.t('floorAreaNone');
-    if (roomsTotal !== null) areaTxt = words.t('roomsTotal', { area: areaLabel(roomsTotal, unitSystem) });
+    if (roomsTotal !== null) areaTxt = words.t('roomsTotal', { area: (uncertain ? '~' : '') + areaLabel(roomsTotal, unitSystem) });
     else if (model.floorAreaM2 != null) areaTxt = words.t('floorArea', { area: areaLabel(model.floorAreaM2, unitSystem) });
     const overallTxt = words.t('overall', { w: lengthLabel(model.widthM, unitSystem), d: lengthLabel(model.depthM, unitSystem) });
     const previewNote = words.t('previewNote', { date: dateTxt });

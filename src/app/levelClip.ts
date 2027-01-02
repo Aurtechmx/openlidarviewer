@@ -53,8 +53,15 @@ export function createLevelClip(d: LevelClipDeps) {
     && d.clip.enabled && d.clip.mode === 'keep-inside' && sameBox(d.clip.box, held.box);
 
   return {
-    /** `base` with the level on screen, so exports of two levels get two names. */
-    nameFor: (base: string): string => (onScreen() ? `${base}-level-${held!.active! + 1}` : base),
+    /**
+     * `base` with the clip and the level on screen, so the exports of a part do
+     * not carry the name of the whole. Levels found inside an earlier clip are
+     * counted from that clip, so its mark stays in the name.
+     */
+    nameFor(base: string): string {
+      if (onScreen()) return `${base}${held!.before ? '-clip' : ''}-level-${held!.active! + 1}`;
+      return d.clip.enabled ? `${base}-clip` : base;
+    },
 
     /** The levels to offer beside `space`, or null for none. */
     choiceFor(space: SpaceMetrics): LevelChoice | null {

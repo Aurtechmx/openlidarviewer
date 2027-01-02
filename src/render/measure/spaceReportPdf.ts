@@ -29,8 +29,11 @@ import { footForScale, INTERNATIONAL_FOOT, type FootUnit, type SpaceMetrics } fr
 import type { ObjectMetrics } from '../../terrain/objectMetrics';
 import { buildSpaceReportContent, spaceReportWords, type ReportWords } from '../../terrain/space/spaceReportLayout';
 import type { Truncation } from '../../io/truncation';
+import type { AnalysedClip } from '../../terrain/export/analysedBasis';
+import { planIsLowestLevel } from '../../terrain/space/scanBasis';
 import { languageInfo } from '../../i18n/languages';
-import type { ExportLocale } from '../../i18n/exportLocale';
+import { ENGLISH, type ExportLocale } from '../../i18n/exportLocale';
+import { planReasons, planWords } from '../../terrain/space/floorplan/planWords';
 import type { FloorPlanModel } from '../../terrain/space/floorplan/extractFloorPlan';
 import type { PlanUnitSystem } from '../../terrain/space/floorplan/floorPlanSvg';
 import {
@@ -53,6 +56,8 @@ export interface SpaceReportPdfInput {
   readonly unitToMetres?: number;
   /** Interior-only: the extracted wall-plan model to embed on the page. */
   readonly floorPlan?: FloorPlanModel | null;
+  /** The scan holds several levels and none was chosen, so no plan is drawn and the page says why. */
+  readonly planNeedsLevel?: boolean;
   /**
    * Display unit system for the embedded plan's dimensions (mirrors the
    * measurement panel / the SVG sheet): metric prints metres first, imperial
@@ -63,6 +68,8 @@ export interface SpaceReportPdfInput {
   readonly coverageNote?: string | null;
   /** The points read and declared of a truncated source file; written in the report's language. */
   readonly truncation?: Truncation | null;
+  /** The clip box the figures were measured under; see {@link SpaceReportInput.clip}. */
+  readonly clip?: AnalysedClip | null;
   /** The language and number style to write the report in; English when absent. */
   readonly locale?: ExportLocale;
 }
@@ -229,8 +236,26 @@ async function buildSpaceReportPdfStyled(
     const planTop = y;
     const planBox = { x: M, y: planTop - 180, w: PW - 2 * M, h: 176 };
     const foot = input.space?.linearUnit ? footForScale(input.space.linearUnit) : INTERNATIONAL_FOOT;
-    drawFloorPlan(page, planBox, input.floorPlan, font, bold, input.unitSystem ?? 'metric', words, foot);
+    const unsure = drawFloorPlan(page, planBox, input.floorPlan, font, bold, input.unitSystem ?? 'metric', words, foot);
     y = planBox.y - (kit ? 24 : 12);
+    if (unsure) {
+      flow(words.t('planUnsureRooms'), M, PW - 2 * M, 8, font, DIM);
+      y -= 5;
+    }
+    if (planIsLowestLevel(input.floorPlan, input.space)) {
+      flow(words.t('planLowestLevel'), M, PW - 2 * M, 8, font, DIM);
+      y -= 5;
+    }
+  } else if (input.planNeedsLevel || input.floorPlan) {
+    y -= 4;
+    room(40);
+    text(words.t('planTitle'), M, y, 11, bold, INK);
+    y -= 14;
+    const why = input.floorPlan
+      ? words.t('planNotDrawn', { reason: planReasons(input.floorPlan, planWords(input.locale ?? ENGLISH))[0] ?? '' })
+      : words.t('planNeedsLevel');
+    flow(why, M, PW - 2 * M, 8.5, font, DIM);
+    y -= 8;
   }
 
   // ── Caveats ──
@@ -280,7 +305,7 @@ async function buildSpaceReportPdfStyled(
 
 type Color = ReturnType<typeof rgb>;
 
-/** Draw the extracted wall plan (floor fill + wall poché + dims) in a box. */
+/** Draw the extracted wall plan (floor fill + wall poché + dims) in a box. True when a label it prints carries `~`. */
 function drawFloorPlan(
   page: PDFPage,
   box: { x: number; y: number; w: number; h: number },
@@ -290,7 +315,7 @@ function drawFloorPlan(
   unitSystem: PlanUnitSystem,
   words: ReportWords,
   foot: FootUnit,
-): void {
+): boolean {
   const PH = 792;
   // The scan's own foot: "US ft" and "US ft²" on a scan in US survey feet.
   const sqft = foot === INTERNATIONAL_FOOT ? words.t('sqFt') : `${foot.label}²`;
@@ -370,12 +395,14 @@ function drawFloorPlan(
   // Room labels: "Room N 12.3 m2" at each segmented room's label anchor
   // (roomDetect.ts pole of inaccessibility — inside the room by
   // construction). Centred by the Helvetica width metric pdf-lib exposes.
+  let unsure = false;
   if (plan.rooms.length > 0) {
     plan.rooms.forEach((room, i) => {
+      const prefix = room.uncertainDivider ? '~' : '';
       const txt = safe(
         unitSystem === 'imperial'
-          ? words.t('roomImperial', { i: i + 1, area: Math.round(room.areaM2 * foot.perMetre * foot.perMetre), sqft })
-          : words.t('roomMetric', { i: i + 1, area: words.fx(room.areaM2, 1) }),
+          ? words.t('roomImperial', { i: i + 1, area: prefix + Math.round(room.areaM2 * foot.perMetre * foot.perMetre), sqft })
+          : words.t('roomMetric', { i: i + 1, area: prefix + words.fx(room.areaM2, 1) }),
       );
       const sz = 6.5;
       const w = bold.widthOfTextAtSize(txt, sz);
@@ -388,6 +415,7 @@ function drawFloorPlan(
         if (yy > rMaxY) rMaxY = yy;
       }
       if ((rMaxX - rMinX) * scale < w + 4 || (rMaxY - rMinY) * scale < 10) return;
+      if (room.uncertainDivider) unsure = true;
       page.drawText(txt, {
         x: pageX(room.label[0]) - w / 2,
         y: pageY(room.label[1]) - sz / 2,
@@ -431,6 +459,7 @@ function drawFloorPlan(
     font: bold,
     color: WARN,
   });
+  return unsure;
 }
 
 export type { SpaceReportContent } from '../../terrain/space/spaceReportLayout';

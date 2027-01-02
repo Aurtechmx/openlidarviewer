@@ -408,7 +408,9 @@ function faceOpenings(seen: Seen, w: PlanWall, face: number, side: 1 | -1): Plan
   for (let a = w.from + STEP_M / 2; a < w.to; a += STEP_M) {
     const on = (z: number): boolean => seen.hit(w.axis, z, a, face - FACE_M, face + FACE_M);
     const near = side > 0 ? [face + 0.08, face + 0.5] : [face - 0.5, face - 0.08];
-    const inside = w.bothFaces ? [w.low - FACE_M, w.high + FACE_M] : [face - 0.25, face + 0.25];
+    // A wall with one scanned face can be this thick behind it, and a closed leaf can stand anywhere in that depth.
+    let inside = [w.low - FACE_M, w.high + FACE_M];
+    if (!w.bothFaces) inside = side > 0 ? [face - MAX_WALL_M - FACE_M, face + FACE_M] : [face - FACE_M, face + MAX_WALL_M + FACE_M];
     steps.push({
       a, gap: !on(UPPER), sill: on(SILL), head: on(HEAD),
       front: seen.hit(w.axis, UPPER, a, near[0], near[1]) || seen.hit(w.axis, MID, a, near[0], near[1]),

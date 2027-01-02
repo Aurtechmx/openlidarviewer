@@ -14,6 +14,7 @@
  * time, text the user typed, or a phrase already in the export language).
  */
 import { RUN_BASIS_TEXT } from './runBasis';
+import { CLIP_BASIS_TEXT } from './scanBasis';
 import { SUPPORT_CAPTION_TEXT } from './supportCaptions';
 import { TRUE_NORTH_TEXT } from './trueNorth';
 
@@ -136,8 +137,7 @@ export const MAP_SHEET_TEXT = rows({
   bPointsScans: ['{n} points from {k} scans ({t_how}); whole-dataset support not claimed', '{n} puntos de {k} escaneos ({t_how}); no se afirma respaldo de todo el conjunto de datos', '{n} pontos de {k} varreduras ({t_how}); não se afirma suporte de todo o conjunto de dados', "{n} points de {k} scans ({t_how}) ; aucune affirmation pour l'ensemble du jeu de données", '{n} Punkte aus {k} Scans ({t_how}); keine Aussage über den gesamten Datensatz'],
   bPointsOfScansClip: ['{n} of {m} points from {k} scans ({t_how}); {t_clip}; whole-dataset support not claimed', '{n} de {m} puntos de {k} escaneos ({t_how}); {t_clip}; no se afirma respaldo de todo el conjunto de datos', '{n} de {m} pontos de {k} varreduras ({t_how}); {t_clip}; não se afirma suporte de todo o conjunto de dados', "{n} points sur {m} de {k} scans ({t_how}) ; {t_clip} ; aucune affirmation pour l'ensemble du jeu de données", '{n} von {m} Punkten aus {k} Scans ({t_how}); {t_clip}; keine Aussage über den gesamten Datensatz'],
   bPointsScansClip: ['{n} points from {k} scans ({t_how}); {t_clip}; whole-dataset support not claimed', '{n} puntos de {k} escaneos ({t_how}); {t_clip}; no se afirma respaldo de todo el conjunto de datos', '{n} pontos de {k} varreduras ({t_how}); {t_clip}; não se afirma suporte de todo o conjunto de dados', "{n} points de {k} scans ({t_how}) ; {t_clip} ; aucune affirmation pour l'ensemble du jeu de données", '{n} Punkte aus {k} Scans ({t_how}); {t_clip}; keine Aussage über den gesamten Datensatz'],
-  bClipIn: ['limited to the clip box: {n} of {m} loaded points kept, inside the box', 'limitado a la caja de recorte: {n} de {m} puntos cargados conservados, dentro de la caja', 'limitado à caixa de recorte: {n} de {m} pontos carregados mantidos, dentro da caixa', "limité à la boîte de découpe : {n} des {m} points chargés conservés, à l'intérieur de la boîte", 'auf die Zuschnittbox beschränkt: {n} von {m} geladenen Punkten behalten, innerhalb der Box'],
-  bClipOut: ['limited to the clip box: {n} of {m} loaded points kept, outside the box', 'limitado a la caja de recorte: {n} de {m} puntos cargados conservados, fuera de la caja', 'limitado à caixa de recorte: {n} de {m} pontos carregados mantidos, fora da caixa', "limité à la boîte de découpe : {n} des {m} points chargés conservés, à l'extérieur de la boîte", 'auf die Zuschnittbox beschränkt: {n} von {m} geladenen Punkten behalten, außerhalb der Box'],
+  ...CLIP_BASIS_TEXT,
   hSub: ['analysis subsample of the fully loaded scan', 'submuestra de análisis del escaneo cargado por completo', 'subamostra de análise da varredura carregada por completo', "sous-échantillon d'analyse du scan entièrement chargé", 'Auswertungsstichprobe des vollständig geladenen Scans'],
   hSubScans: ['analysis subsample of the fully loaded scans', 'submuestra de análisis de los escaneos cargados por completo', 'subamostra de análise das varreduras carregadas por completo', "sous-échantillon d'analyse des scans entièrement chargés", 'Auswertungsstichprobe der vollständig geladenen Scans'],
   hTruncated: ['truncated file', 'archivo truncado', 'arquivo truncado', 'fichier tronqué', 'abgeschnittene Datei'],
