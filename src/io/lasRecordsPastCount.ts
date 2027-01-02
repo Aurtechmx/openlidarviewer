@@ -16,9 +16,8 @@ export interface RecordsPastCount {
   readonly warning: string;
 }
 
-/** An extended record's header, and where its user id, record id and 64-bit length sit. */
+/** An extended record's header, and where its record id and 64-bit length sit. */
 const EVLR_HEADER_BYTES = 60;
-const EVLR_USER_ID = 2;
 const EVLR_RECORD_ID = 18;
 const EVLR_LENGTH = 20;
 /** The record id of waveform data packets. */
@@ -46,14 +45,12 @@ export function noCountError(format: 'LAS' | 'LAZ', what: string): LoadError {
   );
 }
 
-/** Whether extended records start at `at`: each user id is text, and each header and the length it states fit in the file. */
+/** Whether extended records start at `at`: each header and the length it states fit in the file. */
 async function evlrsAt(at: number, count: number, size: number, read: ByteRangeReader): Promise<boolean> {
   for (let i = 0; i < Math.min(count, MAX_EVLRS); i++) {
     if (at + EVLR_HEADER_BYTES > size) return false;
     const head = await read(at, EVLR_HEADER_BYTES);
     if (head.byteLength < EVLR_HEADER_BYTES) return false;
-    const userId = new Uint8Array(head, EVLR_USER_ID, EVLR_RECORD_ID - EVLR_USER_ID);
-    if (userId.some((b) => b !== 0 && (b < 32 || b > 126))) return false;
     const length = new DataView(head).getBigUint64(EVLR_LENGTH, true);
     if (length > BigInt(size - at - EVLR_HEADER_BYTES)) return false;
     at += EVLR_HEADER_BYTES + Number(length);
@@ -116,10 +113,10 @@ async function recordInBox(header: LasHeader, i: number, read: ByteRangeReader, 
 /**
  * The records past the declared count, or null when there are none. Bytes of
  * another kind can follow the points, so the rest counts as records only when
- * its first and last lie in the header box or go on near it, as the later
- * points do when the box was written for the first ones. A whole number of
- * records anywhere counts when the box does not hold the declared points
- * either, and so says nothing about the rest.
+ * its first and last lie in the header box. A whole number of records outside
+ * it counts when the box does not hold the declared points either, and so says
+ * nothing about the rest, or when they go on near it, as the later points do
+ * when the box was written for the first ones.
  */
 export async function recordsPastCount(header: LasHeader, size: number, read: ByteRangeReader): Promise<RecordsPastCount | null> {
   const declared = header.pointCount;
@@ -129,8 +126,9 @@ export async function recordsPastCount(header: LasHeader, size: number, read: By
   if (rest.includes(null)) return null;
   if (rest.includes(false)) {
     const whole = (Math.min(size, header.recordsEnd ?? size) - header.offsetToPointData) % header.pointDataRecordLength === 0;
+    if (!whole) return null;
     const near = (await recordInBox(header, declared, read, NEXT_WITHIN)) && (await recordInBox(header, held - 1, read, LAST_WITHIN));
-    if (!near && (!whole || ((await recordInBox(header, 0, read)) && (await recordInBox(header, declared - 1, read))))) return null;
+    if (!near && (await recordInBox(header, 0, read)) && (await recordInBox(header, declared - 1, read))) return null;
   }
   return { truncation: { read: declared, declared: held, lowCount: true }, warning: lowCountWarning('LAS', declared, held) };
 }

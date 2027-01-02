@@ -148,9 +148,10 @@ or a place that cannot be in the UTM zone gets no figure, with the reason.
 
 A PLY or OBJ with no coordinate system does not state which axis is up, so OLV
 reads it from the points. A wall scanned without ground can be read on its side.
-A tree, a pole or a smooth object without ground, or a small room square to the
-axes, can stay unclear, and Y is then used. A narrow corridor or a closet square to the axes can be read on its side or
-stay unclear. Check the Up axis row of Layer Health before you measure, and set
+A tree, a pole or a smooth object without ground, or a room square to the axes
+whose narrow side is less than about 1.6 times its height, can stay unclear, and
+Y is then used. A narrow corridor or a closet square to the axes can be read on
+its side or stay unclear. Check the Up axis row of Layer Health before you measure, and set
 the axis under Coordinate system when it is wrong.
 
 ### Storage history

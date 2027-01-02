@@ -88,10 +88,11 @@ past the declared count are found only when they reach into a further chunk (a
 block of points, mostly 50,000). A LAS or LAZ that declares 0 points over data is
 refused.
 
-In a LAS, points past the declared count are named when they lie in the extent the
-header states, or start within ten times its longest side and end within a thousand
-times. Points farther away are left out without a warning, as other data after the
-points is.
+In a LAS, points past the declared count are named when they end the file and lie
+in the extent the header states. Other data of one record or more after them hides
+them. Points outside that extent are named when the file ends with a whole record
+and they start within ten times the longest side of the extent and end within a
+thousand times. Others can be left out without a warning.
 
 A LAZ is refused when it:
 
@@ -122,9 +123,9 @@ a reduced copy in any format but LAS 1.4.
 
 #### Point lists (XYZ, CSV, ASC, TXT)
 
-A point list that names no columns, or a header the viewer cannot map, is read
-as x, y and z from its first three columns. A first line that names the columns
-settles the id and colour cases below.
+A point list that names no columns, or whose header holds only names the viewer
+does not know, is read as x, y and z from its first three columns. A first line
+that names the columns settles the id and colour cases below.
 
 - An id column is detected only when it is a whole number that starts at 0 or 1
   and counts up by 1 on every row. Any other is read as x.
@@ -897,7 +898,7 @@ From LandXML only the points in `CgPoints` are read. Surfaces, breaklines, align
 
 #### Report series
 
-A report series holds up to 50 items of the active scan, and the last zone summary only. Maps need a current terrain result of that scan and are not made on Web Mercator. Pictures show the points loaded and the layers on screen, with no scale and no accuracy figure. A saved view gives its camera, not its display settings. Attached files are not printed, and the Classic style is not offered. Characters the PDF font lacks, such as Cyrillic or Chinese, are printed as "?", with a notice.
+A report series holds up to 50 items of the active scan, and the last zone summary only. Maps need a current terrain result of that scan and are not made on Web Mercator. Pictures show the points loaded and the layers on screen, with no scale and no accuracy figure. A saved view gives its camera, not its display settings. Attached files are not printed, and the Classic style is not offered. Characters the PDF font lacks, such as Cyrillic or Chinese, are printed as "?", with a notice. The space and terrain reports print them as "?" too, without a notice.
 
 #### Report digests and signatures
 
@@ -988,9 +989,9 @@ are reconciled. Layers with different up axes are not analysed together.
 The up axis of a PLY or OBJ with no CRS is read from its points: from the floors,
 ceilings and flat ground they show, or from the axis along which the scan is thin.
 A wall scanned without ground has the layout of flat ground, so it can be read on
-its side. A tree, a pole or a smooth object scanned without ground, a room about
-as high as it is wide, or a small room square to the axes can stay unclear, and
-Y is then used. A narrow corridor or a closet square to the axes can be read on
+its side. A tree, a pole or a smooth object scanned without ground, or a room
+square to the axes whose narrow side is less than about 1.6 times its height, can
+stay unclear, and Y is then used. A narrow corridor or a closet square to the axes can be read on
 its side or stay unclear.
 Fewer than 200 points are not read. Set the axis under Coordinate system when it
 is wrong.

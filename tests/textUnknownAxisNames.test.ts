@@ -745,10 +745,9 @@ describe('a label that may be about something else', () => {
       .map((line): Case => ['a.txt', `# ${line}\n101 300 5000 12\n205 301 5001 13\n`, [101, 300, 5000], [unused(line.replace(/^.*: /, '').replaceAll(' ', ', '))]]),
     ...['# Column 1: time\n# Column 2: x\n# Column 3: y\n# Column 4: z\n', '# 1=time 2=x 3=y 4=z\n', '# Fields:\n# time\n# x\n# y\n# z\n']
       .map((head): Case => ['a.txt', `${head}${TIMED}`, [400000.25, 300, 5000], [unused('time, x, y, z')]]),
-    // A statement is no list of names.
-    ...['OpenLiDARViewer XYZ export\n# Conversion event ascii-fields-dropped: XYZ holds x, y, z and colour only. Not written for 2 points: class, intensity. Use LAS 1.4 to keep them.',
-      'OpenLiDARViewer XYZ export\n# Point selection: x, y, z', 'Note: the file holds x, y, z and colour only', 'Remark: x, y, z. No colour, no class']
-      .map((text): Case => ['a.xyz', `# ${text}\n${ROWS}`, AT, []]),
+    // Names of three words or with a full stop are names.
+    ...['Export columns: GPS Time (s), X (m), Y (m), Z (m)', 'Survey columns: Pt. No., X, Y, Z', 'Schema: gps_time, x, y, z', 'Attributes: gps_time_utc, x, y, z']
+      .map((line): Case => ['a.csv', `# ${line}\n${csv(TIMED)}`, [400000.25, 300, 5000], [unused(line.replace(/^.*?: /, ''))]]),
     // Names that change nothing are left out without a word, and so is a label beside another comment or after the records.
     ['a.xyz', `# colour order: r g b\n300 5000 12 10 60 90\n301 5001 13 10 60 90\n`, AT, []],
     ['a.xyz', `# axis order: x y z\n${ROWS}`, AT, []],

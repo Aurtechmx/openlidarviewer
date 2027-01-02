@@ -16,6 +16,7 @@ import { ClassEditHistory, recordClassEdit, stepClassEdit } from '../src/render/
 import { subsetCloud } from '../src/render/clip/clipCloud';
 import { buildPointFilterAccept, elevWindowFieldsFor, type PointFilterWindow } from '../src/render/pointFilterAccept';
 import { classificationOriginValue, toCsv, type ExportFormat } from '../src/io/exporters';
+import { convertCloud } from '../src/convert/convertCloud';
 
 const METHOD = 'olv.class.derived-heuristic@3';
 
@@ -494,5 +495,51 @@ describe('hand class edits are stated in the point list and read back', () => {
     expect(c.classificationProvenance).toBe('derived');
     expect(c.classMark.edited).toBe(true);
     expect(c.metadata?.loadWarnings?.some((w) => w.endsWith('the classes are marked derived and edited.'))).toBe(true);
+  });
+});
+
+describe('a point list this app wrote', () => {
+  const full = (name: string): PointCloud => new PointCloud({
+    positions: Float32Array.from({ length: 12 }, (_, i) => i), origin: [400000, 5000000, 100], sourceFormat: 'las', name,
+    colors: new Uint8Array(12).fill(9), intensity: Uint16Array.from([1, 200, 3000, 4]), classification: Uint8Array.from([1, 2, 2, 6]),
+    returnNumber: new Uint8Array(4).fill(1), returnCount: new Uint8Array(4).fill(2), gpsTime: new Float64Array(4).fill(5.5),
+    metadata: { crs: crsFromEpsg(25832) },
+  });
+
+  it.each(['scan.las', 'x, y, z and more.las', 'time x y z.xyz', 'id, y, x, z.csv', 'Fields: y x z.las'])('opens without a load warning, with the fields it left out named in its header: %s', async (name) => {
+    for (const format of ['xyz', 'asc'] as const) {
+      const bytes = convertCloud(full(name), { format, crsMode: 'keep' }).file!.bytes;
+      expect(text(bytes)).toContain('# Conversion event ascii-fields-dropped: ');
+      const back = await loadXyz(buf(bytes), 'back.xyz');
+      expect(back.metadata?.loadWarnings ?? [], format).toEqual([]);
+      const at: [number, number, number] = [0, 0, 0];
+      back.worldXYZ(3, at);
+      expect([back.pointCount, ...at]).toEqual([4, 400009, 5000010, 111]);
+    }
+  });
+
+  it.each(['class', 'intensity', 'class, intensity'])('opens an export of v0.7.2 without a load warning about the fields it left out: %s', async (left) => {
+    const old = ['# OpenLiDARViewer XYZ export', '# crs: none recorded', '# Software: OpenLiDARViewer 0.7.2', '# Source file: scan.las', '# Point basis: full file (2 points)', '# Classes edited in app: no',
+      `# Conversion event ascii-fields-dropped: XYZ holds x, y, z and colour only. Not written for 2 points: ${left}. Use LAS 1.4 to keep them.`, '400000.000 5000001.000 102.000', '400003.000 5000004.000 105.000', ''].join('\n');
+    const back = await loadXyz(buf(old), 'old.xyz');
+    expect(back.metadata?.loadWarnings ?? []).toEqual([]);
+    expect(back.pointCount).toBe(2);
+  });
+
+  it('still opens with a note added by hand above its header lines', async () => {
+    const written = text(convertCloud(full('scan.las'), { format: 'xyz', crsMode: 'keep' }).file!.bytes);
+    for (const note of ['x and y shifted to grid', 'lat and lon in decimal degrees', 'x y depth']) {
+      const back = await loadXyz(buf(written.replace('\n', `\n# ${note}\n`)), 'back.xyz');
+      const at: [number, number, number] = [0, 0, 0];
+      back.worldXYZ(0, at);
+      expect([back.pointCount, ...at], note).toEqual([4, 400000, 5000001, 102]);
+    }
+  });
+
+  it('follows names a user adds behind a label', async () => {
+    const back = await loadXyz(buf('# OpenLiDARViewer XYZ export\n# crs: EPSG:25832\n# Fields: time x y z\n400000.25 300 5000 12\n400000.5 301 5001 13\n'), 'a.xyz');
+    const at: [number, number, number] = [0, 0, 0];
+    back.worldXYZ(0, at);
+    expect(at).toEqual([300, 5000, 12]);
   });
 });

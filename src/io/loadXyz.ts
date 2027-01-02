@@ -636,7 +636,7 @@ function mayListColumns(names: readonly string[], text: string, separated: boole
   const figure = (words: readonly string[]): boolean => words.some((w) => AXIS_FIGURE.test(w)) && words.some((w) => w === 'of' || axisWord(w));
   const columnLike = (n: string, i: number): boolean => /^["'([_]*\p{L}/u.test(n) && !FILE_NAME.test(n) && (i > 2 || !(figure(nameWords(n)) || n.toLowerCase() in UNIT_LABELS));
   const spaced = /[,;]\s/;
-  return separated && new Set(names.slice(0, 3)).size > 1 && names.slice(0, fieldCount(names)).every(columnLike)
+  return separated && new Set(names.slice(0, 3)).size > 1 && names.slice(0, fieldCount(names)).every((n, i) => columnLike(n, i))
     && (!spaced.test(text) || (names.every((n) => !/\s/.test(n) || isColumn(n)) && (spaced.test(line) || names.some(isColumn))));
 }
 
@@ -666,8 +666,10 @@ function listsColumns(names: readonly string[]): boolean {
 /** How words for x, y and z start, mapped or not. */
 const AXIS_STARTS = { x: /^(?:x|e$|east|ost|est|rechts|lon|lng)/, y: /^(?:y|n$|north|nor[dt]|hoch|lat)/, z: /^(?:z|h$|hei|h[oö]|elev|alt|up$|cota|quota|depth)/ };
 
+const FIRST_THREE = { x: 0, y: 1, z: 2 };
+
 /** True when x, y and z are named at these places, the first three in that order if none are given, by a name that is read or not. */
-function namesInPlace(names: readonly string[], at: { x: number; y: number; z: number } = { x: 0, y: 1, z: 2 }): boolean {
+function namesInPlace(names: readonly string[], at: { x: number; y: number; z: number } = FIRST_THREE): boolean {
   return mixedPairRefusal(names) === null && AXES.every((axis) => {
     const words = nameWords(names[at[axis]] ?? '');
     return words.some((w) => AXIS_STARTS[axis].test(w)) && !words.some((w) => AXIS_FIGURE.test(w));
@@ -841,6 +843,8 @@ function localUnitNamed(line: string): number | undefined {
   const unit = LOCAL_UNITS.find((u) => LOCAL_UNIT_NAMES[u] === name);
   return unit && metresPerLinearUnit(unit);
 }
+/** What an export did to the values (`XYZ holds x, y, z and colour only.`), which is no list of columns. */
+const EVENT_COMMENT = /^#\s*Conversion event [a-z0-9-]+:/;
 /** The header lines of an OLV point list that tell how its intensity was written (see `legacyNormalisedIntensity`). */
 const INTENSITY_COMMENT = /^#\s*(?:intensity|Conversion event spectral-reduced):/;
 const VERTICAL_CRS_COMMENT = /^#\s*vertical-crs:\s*EPSG:(\d{1,6})\s*$/;
@@ -943,11 +947,7 @@ function readList(text: string, line: number, layout: readonly string[] | null, 
     const prose = list.names.some((t, i) => LINKING_WORD.test(t) || (!colon && (i === 0 || list.sep === null) && isUnknown(t)));
     if (list.lists !== 'no' && !prose) return { ...own, ...list, labelled: true, ...(own.isList && /^(?:format|names|order)\s*$/i.test(label) ? { full: own.names } : {}) };
   }
-  if (!DIRECTIVE_COMMENT.test(bare) || (!hash && own.map)) return own;
-  const list = read(bare.indexOf(':') + 1);
-  // A statement (`Note: the file holds x, y, z and colour`) is no list of names.
-  const prose = list.names.some((t) => /[.!?]\s/.test(t) || nameWords(t).length > 2 || LINKING_WORD.test(t));
-  return { ...own, ...list, ...(prose ? { lists: 'no', map: null } : {}), split: own.split, values: own.values, aside: true };
+  return DIRECTIVE_COMMENT.test(bare) && (hash || !own.map) ? { ...own, ...read(bare.indexOf(':') + 1), split: own.split, values: own.values, aside: true } : own;
 }
 
 /** A row of values as it stands under names, or null. Between spaces its first name may hold several words (`Hall A 300.1 5000.2`). */
@@ -1572,7 +1572,7 @@ function loadXyzSync(
     const own = list.full && sameCount(list.full, fields) ? list.full : list.names;
     // `;x;y;z` has an empty first name when the records have one more column and the first holds a
     // row number or a label. Otherwise its `;` is a comment marker.
-    const all = [...Array<string>(lead).fill(''), ...own];
+    const all = [...new Array<string>(lead).fill(''), ...own];
     const rowIndex = lead > 0 && sep === ';' && all.length === count && (WHOLE_NUMBER.test(fields[0]!) || startsWithWord(fields[0]))
       && !NOT_COORDINATES.has(bareName(own[0]!));
     const names = rowIndex ? all : own;
@@ -1624,9 +1624,8 @@ function loadXyzSync(
       }
       readClassNote(line, firstNotes);
       const colM = COLUMNS_COMMENT.exec(bare);
-      if (colM) commentHeader = null;
-      // The statements in the header of an OLV export name no columns.
-      else if (!olvHeader || !DIRECTIVE_COMMENT.test(own)) noteComment(own, n, true);
+      if (colM || EVENT_COMMENT.test(line)) commentHeader = null;
+      else noteComment(own, n, true);
       if (leadingComments && OLV_HEADER.test(line)) olvHeader = true;
       if (olvHeader) noteStep(line);
       if (olvHeader && INTENSITY_COMMENT.test(line)) intensityComments.push(line);
