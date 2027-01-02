@@ -527,9 +527,9 @@ describe('a point list this app wrote', () => {
   });
 
   it('still opens with a note added by hand above its header lines', async () => {
-    const written = text(convertCloud(full('scan.las'), { format: 'xyz', crsMode: 'keep' }).file!.bytes);
+    const [product, ...rest] = text(convertCloud(full('scan.las'), { format: 'xyz', crsMode: 'keep' }).file!.bytes).split('\n');
     for (const note of ['x and y shifted to grid', 'lat and lon in decimal degrees', 'x y depth']) {
-      const back = await loadXyz(buf(written.replace('\n', `\n# ${note}\n`)), 'back.xyz');
+      const back = await loadXyz(buf([product, `# ${note}`, ...rest].join('\n')), 'back.xyz');
       const at: [number, number, number] = [0, 0, 0];
       back.worldXYZ(0, at);
       expect([back.pointCount, ...at], note).toEqual([4, 400000, 5000001, 102]);
