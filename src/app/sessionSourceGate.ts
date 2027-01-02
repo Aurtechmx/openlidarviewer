@@ -25,6 +25,8 @@ type Vec3 = readonly [number, number, number];
 /** The load toast, as the check uses it. */
 export interface DigestProgressUi {
   readonly operation: number;
+  /** True while the toast is hidden. Absent: a wait that lost the toast does not take it back. */
+  readonly idle?: boolean;
   setProgress(text: string | null, fraction?: number): void;
   setCancelHandler(handler: (() => void) | null): void;
 }
@@ -32,7 +34,14 @@ export interface DigestProgressUi {
 /** A hash shorter than this shows nothing. */
 const SHOW_AFTER_MS = 400;
 
-/** The digest of the file behind `key`, waiting for it with progress and a Cancel. */
+/** The wait each toast shows. The others on it show nothing until that one ends. */
+const shownWait = new WeakMap<DigestProgressUi, AbortController>();
+
+/**
+ * The digest of the file behind `key`, waiting for it with progress and a
+ * Cancel. Another task or an open can take the toast: the wait takes it back
+ * once it is hidden, so an error message stays for its full time.
+ */
 export async function waitForDigest(key: object, ui: DigestProgressUi, digest = sourceDigestOf): Promise<SourceDigest> {
   const known = knownSourceSha256(key);
   if (known) return { sha256: known, note: null };
@@ -42,13 +51,16 @@ export async function waitForDigest(key: object, ui: DigestProgressUi, digest = 
   const cancelled = new Promise<SourceDigest>((resolve) => {
     abort.signal.addEventListener('abort', () => resolve({ sha256: null, note: SOURCE_CANCELLED_NOTE }), { once: true });
   });
-  const op = ui.operation;
+  let op = ui.operation;
   const mine = (): boolean => ui.operation === op;
   let fraction = 0;
   let shown = false;
   const draw = (): void => { if (mine()) ui.setProgress(`Checking the source file ${file.name}… ${Math.floor(fraction * 100)}%`, fraction); };
-  const timer = setTimeout(() => {
-    if (!mine()) return;
+  const timer = setInterval(() => {
+    if (mine() ? shown : !ui.idle) return;
+    if ((shownWait.get(ui) ?? abort) !== abort) return;
+    shownWait.set(ui, abort);
+    op = ui.operation;
     shown = true;
     ui.setCancelHandler(() => abort.abort());
     draw();
@@ -57,8 +69,9 @@ export async function waitForDigest(key: object, ui: DigestProgressUi, digest = 
   try {
     return await Promise.race([digest({ key, streamed: false }, undefined, abort.signal), cancelled]);
   } finally {
-    clearTimeout(timer);
+    clearInterval(timer);
     off();
+    if (shownWait.get(ui) === abort) shownWait.delete(ui);
     if (shown && mine()) {
       ui.setCancelHandler(null);
       ui.setProgress(null);

@@ -105,8 +105,9 @@ reads Unrated.
 
 Levels are counted from the heights where points gather. A mezzanine, a dropped
 ceiling or high racks can count as a level, and floors less than 2.2 m apart
-count as one. A walled courtyard within about 0.4 m of the floor can be listed
-as a room. The cases are in
+count as one. An interior with no clear ceiling and a second floor-like surface
+gets no level buttons. A walled courtyard within about 0.4 m of the floor can be
+listed as a room. The cases are in
 [usage.md](../usage.md#space-and-object-scans).
 
 ### Coordinates
@@ -209,5 +210,5 @@ or passable. See [terrain-flow-pulse.md](../terrain-flow-pulse.md) and
 
 ## Source code
 
-`src/main.ts` is 3,688 lines and `src/render/Viewer.ts` is 5,427, as recorded
+`src/main.ts` is 3,686 lines and `src/render/Viewer.ts` is 5,427, as recorded
 in `docs/validation/monolith-size-baseline.json`.

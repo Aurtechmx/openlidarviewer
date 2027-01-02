@@ -59,8 +59,8 @@ Tools marked preview or experimental have limited scope or testing. Some figures
 
 ### Building interiors
 
-- When an interior has more than one level, each gets a button in the Space panel that closes the clip box on it. The figures, the space report and the floor plan then cover that level, and the exported files carry its name. All levels puts back the earlier clip.
-- The floor plan (experimental) of a building with straight walls is drawn from lines fitted to the wall faces above most furniture. It shows doorways, windows, room areas, and the width and depth of rectangular rooms. A wall scanned from one side is drawn thin, because its thickness is unknown.
+- When an interior has more than one level, each gets a button in the Space panel that closes the clip box on it. The figures, the space report and the floor plan then cover that level, and the exported files carry its name. All levels puts back the earlier clip. The floor plan needs one level chosen.
+- The floor plan (experimental) of a building with straight walls is drawn from lines fitted to the wall faces above most furniture. It shows doorways, windows, room areas, and the width and depth of rectangular rooms. A wall scanned from one side is drawn thin, because its thickness is unknown. When it lies between a room and another scanned space, the room's area is marked as an estimate. The sheet says when it covers part of a scan, such as the points inside a clip box.
 - The sheet gives the share of wall-height points that fit no straight wall, the share of the scanned floor that the listed rooms hold, and the area of closed spaces with little or no scanned floor. The confidence of such a plan reads Unrated, and the plan is not for construction.
 - The ceiling height of a room scanned a few degrees off level comes from planes fitted to its floor and ceiling. The panel gives their spacing, tilt and support.
 - These figures and their limits are described in the [usage guide](../usage.md#space-and-object-scans).
@@ -210,6 +210,10 @@ These are the faults of v0.7.2 most likely to have affected a result or lost wor
 - A stored copy that you restore from the recovery notice is deleted once the session on the page is stored. v0.7.2 deleted it first, so the work was lost when the page closed in between.
 - A volume reopened on a scan with another unit keeps its outline, and its cut, fill and net are withheld with the reason.
 - An edit of a profile's corridor width, percentile or sample count is kept when the list is redrawn.
+- A LAS, LAZ or binary PLY whose header declares fewer points than the file holds says how many it left out. v0.7.2 opened part of the scan without a word.
+- The column names of a point list are followed in more cases: in a comment with a title or other comments below it, under several title lines, and in a table with a row index. Names that are not used are named in a load warning. v0.7.2 read such files by position, which could swap x and y or take a time for x.
+- A text point file whose lines end in a carriage return alone opens with all its points. v0.7.2 opened it as one point.
+- A PTS file whose names give another column order, and a compressed PCD whose block does not match its header, are refused. v0.7.2 opened both with wrong coordinates.
 - One colour outside 0 to 255 in a CSV, TXT, XYZ or PTS file does not change how the other colours are read. In v0.7.2 colours from 0 to 1 turned almost black.
 - Clear recovery data reports a failure when the browser's database does not open. v0.7.2 reported success and left the work there.
 - A click on Photometric witness in the Inspect card, or on Classes in the Data tab, is kept when the card or the tab is drawn again before the mouse button is released. In v0.7.2 it could do nothing in the first seconds after a scan opened.
@@ -217,6 +221,9 @@ These are the faults of v0.7.2 most likely to have affected a result or lost wor
 - The traced floor plan of a round room, or of a room turned away from the scan's axes, keeps more of its walls. v0.7.2 could lose most of them and give too small an overall size.
 - Batch conversion works on a page served over plain HTTP, and its file list is locked while a conversion runs.
 - Files saved from a streamed scan name each channel they leave out.
+- Site KML, measurement files, their reports and Save view show the check of the source file while they wait for it, with a Cancel. v0.7.2 showed nothing.
+- A view saved while a waiting session is checked against its scan is kept.
+- An interior with a second floor-like surface and no clear ceiling reads "Not determined" for its storeys. v0.7.2 reported one.
 - Closing a large LAS or LAZ while its preview is on screen stops the index build.
 - Keyboard focus, dialogs and small-screen layouts are corrected in many places; the changelog lists each one.
 

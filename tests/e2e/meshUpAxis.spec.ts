@@ -59,6 +59,24 @@ async function heightIs(page: Page, value: RegExp): Promise<void> {
   await expect(page.locator('.olv-mp-value')).toHaveText(value);
 }
 
+/** Press Save session and read the file. The press and the file have their own time, and a missing file names what the page shows. */
+async function savedSession(page: Page): Promise<string> {
+  await openToolPage(page, 'Measure');
+  const file = page.waitForEvent('download', { timeout: 60_000 }).catch(() => null);
+  await page.evaluate(() => {
+    const got: string[] = ((window as unknown as { __pressed: string[] }).__pressed = []);
+    for (const type of ['pointerdown', 'pointerup', 'click', 'blur']) {
+      document.addEventListener(type, (e) => got.push(`${type} ${(e.target as Element).tagName} ${((e.target as Element).textContent ?? '').slice(0, 24)}`), true);
+    }
+  });
+  await page.locator('.olv-mp-action', { hasText: 'Save session' }).click({ timeout: 20_000 });
+  const download = await file;
+  const shown = download ? [] : await page.locator('[role="status"], [role="alert"], [role="dialog"], .olv-toast').allInnerTexts();
+  const pressed = download ? [] : await page.evaluate(() => (window as unknown as { __pressed: string[] }).__pressed);
+  expect(download, `no session file; the page got: ${pressed.join(', ')}; it shows: ${shown.filter(Boolean).join(' | ')}`).not.toBeNull();
+  return readFileSync((await download!.path())!, 'utf8');
+}
+
 async function axisPicker(page: Page) {
   await showWorkspaceMode(page, 'data');
   const crs = page.locator('summary', { hasText: 'Coordinate system' }).first();
@@ -82,12 +100,7 @@ test('a Z-up room with no coordinate system is measured along Z, and the axis ca
   await heightIs(page, /^2(\.0+)?\b/);
   await expect(await axisPicker(page)).toHaveValue('y');
 
-  await openToolPage(page, 'Measure');
-  const [download] = await Promise.all([
-    page.waitForEvent('download'),
-    page.locator('.olv-mp-action', { hasText: 'Save session' }).click(),
-  ]);
-  const text = readFileSync((await download.path())!, 'utf8');
+  const text = await savedSession(page);
   expect(JSON.parse(text)).toMatchObject({ upFrame: { axis: 'y', basis: 'chosen' }, upChoices: [{ axis: 'y' }] });
 
   await reloadSettled(page);

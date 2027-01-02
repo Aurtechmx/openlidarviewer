@@ -24,13 +24,13 @@ from the tree and fails when a cell drifts.
 | Core numerics | `src/process`, `src/numeric.ts`, `src/units` | ~4.6k | Compensated sums, Welford, unit types. No dependencies. |
 | Model | `src/model` | ~6.0k | `PointCloud`, layer model. Plain data. |
 | Geo | `src/geo` | ~9.3k | CRS math, `ProjectSpatialFrame`, transforms. |
-| Science domain | `src/terrain`, `src/validation`, `src/analysis`, `src/science` | ~71k | Ground filtering, DTM, contours, derivatives, hold-out RMSE, evidence model. UI-free by lint. |
-| I/O | `src/io` | ~73k | Format loaders (LAS/LAZ/PLY/PCD/PTX/E57/…), COPC + EPT streaming sources, range transports, session. |
+| Science domain | `src/terrain`, `src/validation`, `src/analysis`, `src/science` | ~72k | Ground filtering, DTM, contours, derivatives, hold-out RMSE, evidence model. UI-free by lint. |
+| I/O | `src/io` | ~74k | Format loaders (LAS/LAZ/PLY/PCD/PTX/E57/…), COPC + EPT streaming sources, range transports, session. |
 | Render | `src/render` | ~101k | three.js/WebGPU scene, streaming scheduler, measurement tools, colour modes. |
 | Export / report | `src/export`, `src/report`, `src/convert` | ~36k | Studio exporters, PDF/report builders, batch conversion. |
 | Application services | `src/app` | ~64k | Composition root and the services that own shared state. |
 | UI | `src/ui` | ~67k | Panels, Inspector, Studio surfaces, onboarding. |
-| Shell | `src/main.ts` | 3,688 | Wiring. |
+| Shell | `src/main.ts` | 3,686 | Wiring. |
 
 ## Composition root
 
@@ -145,7 +145,7 @@ public data shapes in `src/render/viewerTypes.ts`.
   `applyPolygonReclassify`) is extracted and tested. What remains on the
   Viewer is a thin GPU-upload wrapper.
 
-`src/main.ts` (3,688): `buildActionRegistry` is a thin assembler in `src/app/actionDefinitions.ts` over
+`src/main.ts` (3,686): `buildActionRegistry` is a thin assembler in `src/app/actionDefinitions.ts` over
 seven contributors in `src/app/actions/` (camera, view, tools, analysis, export,
 workflow, help), each taking only the collaborators its actions use; the shell
 builds the registry on the first palette, sheet or Dataset Story use from a lazy

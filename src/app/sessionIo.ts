@@ -428,6 +428,17 @@ function unplacedGroupNote(unplaced: ReadonlyMap<string, UnplacedGroupMember>): 
       : '');
 }
 
+/** `views` under free names: one that `before` or an earlier view has gets a number, as in "Slope (2)". */
+function withFreeNames(views: readonly StoredView[], before: readonly { readonly name: string }[]): StoredView[] {
+  const used = new Set(before.map((v) => v.name));
+  return views.map((v) => {
+    let { name } = v;
+    for (let n = 2; used.has(name); n++) name = `${v.name} (${n})`;
+    used.add(name);
+    return name === v.name ? v : { ...v, name };
+  });
+}
+
 const byId = <T extends { id: string }>(items: readonly T[]): T[] => [...items].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
 /**
@@ -560,9 +571,11 @@ export async function importSession(
    * another scan, offered to the scan that opened (the value is the offer's
    * `since`, see `keepSessionForItsScan`). `again`: the open layers were
    * placed elsewhere in the scene while the import was checked, so it runs
-   * once more against where they are.
+   * once more against where they are. `sessionViews`: the saved views the
+   * waiting session put in the list, read when its scan opened. A view saved
+   * since is the user's.
    */
-  opts: { skipScanConfirm?: boolean; reapply?: boolean; awaiting?: number; since?: number; again?: boolean; keepFlightPath?: boolean },
+  opts: { skipScanConfirm?: boolean; reapply?: boolean; awaiting?: number; since?: number; again?: boolean; keepFlightPath?: boolean; sessionViews?: ReadonlySet<StoredView> },
   deps: SessionIoDeps,
 ): Promise<boolean> {
   // Set once the session's work is in the scene, so a later failure still reports it applied.
@@ -580,6 +593,7 @@ export async function importSession(
   const automatic = offer || !!opts.reapply;
   const since = opts.awaiting ?? (opts.reapply ? opts.since : undefined);
   const overtaken = (): boolean => since !== undefined && sessionRestoreOvertaken(since);
+  const sessionViews = opts.sessionViews ?? new Set(deps.currentViews?.() ?? []);
   // One session question at a time. An automatic restore asks only once the
   // user's imports have finished; a user import that would ask, or place its
   // work, while an automatic restore's question is open is refused, so the
@@ -1183,7 +1197,7 @@ export async function importSession(
       return false;
     }
     // A coordinate system picked meanwhile can place a layer elsewhere in the scene.
-    if (haveCloud && framesNow() !== movedAgainst) return importSession(file, { ...opts, again: true }, deps);
+    if (haveCloud && framesNow() !== movedAgainst) return importSession(file, { ...opts, again: true, sessionViews }, deps);
     placing = true;
     if (automatic) markSessionWorkPlaced(); else takePlace(false, () => replaceWaitingSessions(text));
     rememberSessionCredits(session.sourceCredits);
@@ -1461,7 +1475,12 @@ export async function importSession(
     // Views of a file accepted for its streamed work alone go beside the open ones.
     if (otherScan) {
       if (geo.views.length > 0) deps.bookmarks.restore(withSavedViews(deps.currentViews?.() ?? [], listedViews));
-    } else deps.bookmarks.restore(listedViews.map(listedView));
+    } else {
+      const ofSession = listedViews.map(listedView);
+      // A view saved while the source was checked is kept after them.
+      const mine = clearedForReapply ? (deps.currentViews?.() ?? []).filter((v) => !sessionViews.has(v)) : [];
+      deps.bookmarks.restore([...ofSession, ...withFreeNames(mine, ofSession)]);
+    }
     restoredViews = [...deps.currentViews?.() ?? []];
     if (!haveCloud && !allHeld) waitingWork = followWaitingWork(file, session, placedIds, () => ({ measurements: viewer.measure.getMeasurements(), annotations: viewer.annotate.getAnnotations(), views: deps.currentViews?.() ?? [] }));
     deps.setInspectorViews(deps.bookmarks.names());

@@ -2,8 +2,8 @@
  * packagePictureHold.ts: keeps marks that show recorded positions out of the
  * picture in a review package: the markers of a checkpoint review and the cells
  * selected in Inspect terrain. The package lists each record it holds, and the
- * picture adds none. A flight path is kept out only when the author leaves it
- * out of the package.
+ * picture adds none. Only the flight path saved in the session and included
+ * by the author may appear in the picture.
  */
 interface MarkOwner {
   /** What the package preview says when these marks were left out. */
@@ -70,7 +70,12 @@ export async function withoutSceneMarks<T>(take: () => Promise<T>): Promise<{ re
   return { value, leftOut };
 }
 
-let pathHolds = 0;
+let pathRevision = 0;
+const captures = new Set<{ revision: number | null }>();
+/** Count a change of the held path. Two paths can share a name and a length, so neither tells them apart. */
+export function flightPathChanged(): void { pathRevision++; }
+export const flightPathRevision = (): number => pathRevision;
+
 let redrawPath = (): void => {};
 
 /** Name what draws the flight path again, or hides it while {@link flightPathHeldBack}. */
@@ -78,9 +83,23 @@ export function ownFlightPath(redraw: () => void): void {
   redrawPath = redraw;
 }
 
-export const flightPathHeldBack = (): boolean => pathHolds > 0;
+export function flightPathHeldBack(): boolean {
+  for (const capture of captures) if (capture.revision !== pathRevision) return true;
+  return false;
+}
+
+/**
+ * Run `take` with the flight path in the scene only while it is the one
+ * counted as `revision`; null shows none. A path that replaces it meanwhile
+ * stays hidden until `take` ends, also when it fails.
+ */
+export function withPackageFlightPath<T>(revision: number | null, take: () => Promise<T>): Promise<T> {
+  const capture = { revision };
+  return held(() => { captures.add(capture); }, () => { captures.delete(capture); },
+    () => revision === pathRevision ? [] : redrawEach([redrawPath]), take);
+}
 
 /** Run `take` with no flight path in the scene. */
 export async function withoutFlightPath<T>(take: () => Promise<T>): Promise<T> {
-  return held(() => { pathHolds++; }, () => { pathHolds--; }, () => redrawEach([redrawPath]), take);
+  return withPackageFlightPath(null, take);
 }

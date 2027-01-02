@@ -18,6 +18,7 @@ import {
   type PointExportRequestDeps,
   type PointExportView,
 } from '../src/app/pointExportRequest';
+import { rememberCloudFile } from '../src/io/sourceFiles';
 import { runPointExport } from '../src/app/exportImageAction';
 import type { ExportFormat } from '../src/io/exporters';
 import { pcdBytes, type PcdField } from './helpers/pcdBytes';
@@ -247,5 +248,20 @@ describe('points on screen export follows the filters', () => {
     const quiet = { setProgress: vi.fn(), setError: vi.fn() };
     await runPointExport('xyz', depsFor(cloud, viewOf(null, {})), { ...io, progress: quiet });
     expect(quiet.setProgress).not.toHaveBeenCalled();
+  });
+
+  it('states that the source file is being checked while the file waits for its checksum', async () => {
+    const cloud = await fourPoints();
+    rememberCloudFile(cloud, new File(['source bytes'], 'four.las'));
+    const press = async () => {
+      const progress = { setProgress: vi.fn(), setError: vi.fn() };
+      const download = vi.fn();
+      await runPointExport('xyz', depsFor(cloud, viewOf(null, {})), { loadExporters: () => import('../src/io/exporters'), download, progress });
+      expect(download).toHaveBeenCalledTimes(1);
+      return progress.setProgress.mock.calls.map(([text]) => text as string | null);
+    };
+    expect(await press()).toEqual(['Checking the source file…', null]);
+    // The checksum is known by then.
+    expect(await press()).toEqual([]);
   });
 });

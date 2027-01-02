@@ -10,14 +10,17 @@
  *
  * A reference plane that is on screen is part of the view, so it is in the
  * pixels, and the provenance says so in an `olv:reference-plane` chunk. The
- * scope stamp, the view context and that note are read in the task that renders
- * the picture, so a change to the view while the PNG is encoded cannot reach them.
+ * scope stamp, the view context, that note and the file name are read in the
+ * task that renders the picture, so a change to the view or to the active scan
+ * while the PNG is encoded cannot reach them.
  */
 
 import { shortCredit } from '../model/sourceCredit';
 import type { FigureViewContext } from '../export/types';
 import { loadExportStudio, loadScanReportRenderer } from '../lazyChunks';
 import { triggerDownload } from '../io/download';
+import { waitForExportSource } from './exportSourceWait';
+import type { DigestProgressUi } from './sessionSourceGate';
 
 /** The viewer surface a snapshot uses. `Viewer` satisfies it structurally. */
 export interface SnapshotViewer {
@@ -38,6 +41,8 @@ export interface SnapshotActionDeps {
   readonly baseName?: () => string | null;
   /** Says which file was written. */
   readonly toast?: (message: string) => void;
+  /** The load toast, which shows the wait for the source checksum. Absent: the wait shows nothing. */
+  readonly progress?: () => DigestProgressUi;
   /** Injected by the tests; the browser download otherwise. */
   readonly download?: (blob: Blob, filename: string) => void;
   /** Injected by the tests; the wall clock otherwise. */
@@ -54,8 +59,12 @@ export function snapshotFileName(baseName: string | null | undefined, now: Date)
 
 export async function saveSnapshot(deps: SnapshotActionDeps): Promise<void> {
   const { viewer } = deps;
-  /** What the stamp says of the view. */
-  const describe = () => ({ scope: deps.classScopeStamp(), figureView: { ...viewer.figureViewContext(), referencePlane: deps.referencePlaneNote() } });
+  /** What the stamp says of the view, and the name the picture is saved under. */
+  const describe = () => ({
+    scope: deps.classScopeStamp(),
+    figureView: { ...viewer.figureViewContext(), referencePlane: deps.referencePlaneNote() },
+    name: snapshotFileName(deps.baseName?.(), (deps.now ?? (() => new Date()))()),
+  });
   let atFrame: ReturnType<typeof describe> | null = null;
   try {
     const blob = await viewer.snapshot({
@@ -67,18 +76,19 @@ export async function saveSnapshot(deps: SnapshotActionDeps): Promise<void> {
       // The classes can change while the PNG is encoded.
       onOverlays: () => { atFrame = describe(); },
     });
-    const { scope, figureView } = atFrame ?? describe();
+    const { scope, figureView, name } = atFrame ?? describe();
+    const source = await waitForExportSource(figureView.provenanceSource?.source, deps.progress?.(), { kind: 'snapshot', say: deps.toast });
+    if (!source) return;
     // With an empty stamp (nothing hidden) the helper returns the input Blob unchanged.
     let stamped = await (await loadScanReportRenderer()).composeClassScopeBannerOntoBlob(blob, scope, (figureView.sourceCredits ?? []).map(shortCredit));
     // The stamping code lives in the lazy Studio chunk. A chunk-load or stamping
     // failure is swallowed: the snapshot must never sink on a metadata enrichment.
     try {
       const studio = await loadExportStudio();
-      stamped = await studio.stampFigureProvenanceOntoBlob(stamped, figureView);
+      stamped = await studio.stampFigureProvenanceOntoBlob(stamped, source.digest ? { ...figureView, sourceDigest: source.digest } : figureView);
     } catch (err) {
       console.warn('[snapshot] provenance stamping skipped:', err);
     }
-    const name = snapshotFileName(deps.baseName?.(), (deps.now ?? (() => new Date()))());
     (deps.download ?? triggerDownload)(stamped, name);
     deps.toast?.(`Snapshot saved as ${name}.`);
   } catch {

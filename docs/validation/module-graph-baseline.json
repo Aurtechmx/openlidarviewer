@@ -57,7 +57,7 @@
     "src/main.ts": {
       "runtime": 94,
       "typeOnly": 27,
-      "dynamic": 5,
+      "dynamic": 6,
       "modules": [
         "@fontsource/jetbrains-mono/latin-400.css",
         "@fontsource/jetbrains-mono/latin-500.css",
@@ -480,7 +480,7 @@
     "components": []
   },
   "context": {
-    "filesScanned": 1726,
+    "filesScanned": 1733,
     "inlineTypeOnlyImports": 4,
     "note": "inlineTypeOnlyImports counts declarations whose named bindings are all inline `type` specifiers. Under verbatimModuleSyntax the declaration survives as `import {} from \"x\"`, a module load with no binding, so it is counted as a runtime edge above.",
     "topFanIn": [
@@ -490,11 +490,11 @@
       },
       {
         "file": "src/io/loadErrors.ts",
-        "importers": 71
+        "importers": 72
       },
       {
         "file": "src/lazyChunks.ts",
-        "importers": 60
+        "importers": 61
       },
       {
         "file": "src/units/units.ts",
@@ -525,6 +525,10 @@
         "importers": 36
       },
       {
+        "file": "src/io/sourceFiles.ts",
+        "importers": 32
+      },
+      {
         "file": "src/geo/height.ts",
         "importers": 31
       },
@@ -533,16 +537,12 @@
         "importers": 30
       },
       {
-        "file": "src/model/pointFrames.ts",
+        "file": "src/io/truncation.ts",
         "importers": 30
       },
       {
-        "file": "src/io/sourceFiles.ts",
-        "importers": 29
-      },
-      {
-        "file": "src/io/truncation.ts",
-        "importers": 29
+        "file": "src/model/pointFrames.ts",
+        "importers": 30
       }
     ],
     "topFanInNote": "The most-imported files by distinct static importers, runtime edges only. Recorded so a review can see what the tree leans on; not enforced, because a widely imported pure module is a healthy hub and a widely imported stateful one is a defect, and this scan cannot tell them apart."

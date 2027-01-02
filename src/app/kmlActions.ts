@@ -53,6 +53,8 @@ import type { Annotation } from '../render/annotate/types';
 import type { Measurement, Vec3 } from '../render/measure/types';
 import type { loadKmlExport } from '../lazyChunks';
 import type { StoredView } from './appContext';
+import { waitForExportSource } from './exportSourceWait';
+import type { DigestProgressUi } from './sessionSourceGate';
 import { annotationsOwnedByActive, measurementsOwnedByActive, type OwnershipView } from './measurementOwnership';
 import { sameSource, viewCamera, type OpenScans } from './sessionViewFrame';
 
@@ -152,6 +154,8 @@ export interface KmlActionDeps {
   readonly setError: (message: string) => void;
   /** Says what a site file that was written leaves out. */
   readonly notify?: (message: string) => void;
+  /** The load toast, which shows the wait for the source checksum. Absent: the wait shows nothing. */
+  readonly progress?: () => DigestProgressUi;
   /** Lazily import the KML serialiser. */
   readonly loadKmlExport: typeof loadKmlExport;
 }
@@ -426,7 +430,9 @@ export async function exportSiteKml(deps: KmlActionDeps): Promise<void> {
   };
   const stem = geo.name ? deps.baseName(geo.name) : 'site';
   const { buildKml, KmlCoordinateError, resolveExportDigests } = await deps.loadKmlExport();
-  const digests = await resolveExportDigests(geo.source, crs);
+  const source = await waitForExportSource(geo.source, deps.progress?.(), { kind: 'kml', say: deps.notify });
+  if (!source) return;
+  const digests = await resolveExportDigests(geo.source, crs, undefined, undefined, source.digest);
   let text: string;
   try {
     text = buildKml(input, digests);

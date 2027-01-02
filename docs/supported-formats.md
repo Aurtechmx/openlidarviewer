@@ -15,7 +15,7 @@ This page lists the formats the viewer reads and writes, and the limits of each.
 | `XYZ` | Survey / generic export | Whitespace-delimited text; optional RGB |
 | `CSV` | Survey / generic export | Comma-delimited text; optional RGB, intensity (`intensity` or `intensity_normalised`) and `classification` columns |
 | `ASC` / `TXT` | Survey / generic export | Read as XYZ |
-| `XYZI` / `XYZRGB` / `XYZIRGB` / `XYZRGBI` | Mobile and handheld scanner export | Read as XYZ; with no header, the columns follow the order in the extension, and a row with another number of columns is refused |
+| `XYZI` / `XYZRGB` / `XYZIRGB` / `XYZRGBI` | Mobile and handheld scanner export | Read as XYZ. With no header the columns follow the order in the extension, and a row with another number of columns is refused. With a header of X Y Z only, a row as wide as that order follows it, and a row of another width opens too. A longer header sets the order itself, and a load warning says when it names no intensity or colour |
 | `PCD` | Point Cloud Library | ASCII, binary, and binary-compressed; position, RGB, intensity, normals, labels, scanner fields such as ring and time; acquisition grid preserved when the header declares one |
 | `PTX` | Terrestrial laser scanners | Multi-scan text; per-scan pose applied; scanner origin recorded; acquisition grid preserved per block |
 | `PTS` | Terrestrial laser scanners | Whitespace-delimited text; optional header count; 3/4/6/7-column layouts; chunked reading |
@@ -34,6 +34,10 @@ XYZ, CSV, ASC and TXT files give x, y and z on each line, with colour and intens
 
 Header names:
 
+- A comment that names x, y and z (`# intensity x y z`) gives the columns when as many values stand in the first record. Another comment, a title, a point count or a record with `nan` may follow it. A delimiter at the end of a record is not a column. When the names do not fit, the columns are read by position and a load warning names them.
+- A header row may stand under any number of title lines.
+- A header such as `;x;y;z` has an empty first name when its records have one column more: x, y and z are then columns 2 to 4, and a load warning says so. Otherwise the semicolon marks a comment.
+- Lines may end in a newline, a carriage return or both.
 - A first line that names x, y and z, holds no number, or starts with a word (a title such as `Site A 2023`) is not read as a point.
 - The height column can be named `elevation`, `height`, `altitude`, `elev`, `alt` or `h`. The position columns can be `easting` and `northing`, `lon` (or `long`, `lng`) and `lat`, or `e` and `n`. An exact `x`, `y` or `z` wins over these names, and the single letters come last.
 - The position columns are read as a pair: `x` and `y`, or `easting` and `northing`, before `lon` and `lat`. The load warning names the columns left unread.
@@ -234,11 +238,13 @@ A `.tif` or `.tiff` opened beside a scan is drawn as an image layer under the po
 Truncated files:
 
 - A LAS, PTX or PTS file that ends early opens with the records it holds and reads "Truncated: N of M points read". A truncated LAZ is refused. A PTS with no count line has no declared total to compare against.
+- A LAS, LAZ, PCD or binary PLY whose header declares fewer points than the file holds opens with the declared points and says how many were left. Correct the count in the header to open the rest.
 - In a PTX, a short block followed by a valid block header ends at that header, and the file reads as partial. Reading stops at the first short block whose following lines cannot be read as a header.
 
 PTS and PTX:
 
 - RGB 0,0,0 is read as no colour, as the format defines. Black in other formats stays black.
+- A PTS whose line of names gives another order than x, y, z, intensity, red, green, blue is refused. Save it as `.xyz`, where the names set the order. Names that do not match the row, but show no other order, give a load warning.
 - A PTS whose colour values are all whole numbers up to 1 is read as 0 to 255, with a warning. A PTS whose rows switch between the six-column (x y z r g b) and seven-column (x y z intensity r g b) layouts is refused with the point named.
 - PTX records without RGB in a file where others have it are marked as having no colour. PLY and LAS 1.2 then drop colour for the whole file unless you allow a reduced copy; LAS 1.4 keeps it.
 - Intensity is drawn shifted or scaled where the display needs it. The measured values are kept for ASC and LAS 1.4, and LAS 1.2 needs a reduced copy.

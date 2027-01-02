@@ -42,7 +42,9 @@ import { formatProgress, loadStageLabel, LOAD_STAGES } from '../io/loadProgress'
 import { loadContextFacts, streamingContextFacts } from '../io/loadScope';
 import { sniffFormat } from '../io/sniffFormat';
 import { describeLoadError, graphicsReady, LoadError } from '../io/loadErrors';
+import { localFileUnreadable } from '../io/noReadablePoints';
 import { LoadCancelledError } from '../io/loadFile';
+import type { StoredView } from './appContext';
 import type { ReplaceOutcome, ReplaceRequest } from './discardGuard';
 import { HEADER_PEEK_BYTES, openLocalHeavyLas, describeHeavyRefusal } from './openLocalHeavyLas';
 import { fileSourceFingerprint } from '../io/sourceFingerprint';
@@ -146,7 +148,7 @@ export interface OpenScanDeps {
   /** The live Viewer (a late-bound `let` in the shell). */
   getViewer: () => Viewer;
   /** Route an `.olvsession` to the session loader (the shell's `importSession`). */
-  importSession: (file: File, opts?: { reapply?: boolean; awaiting?: number; since?: number }) => Promise<unknown>;
+  importSession: (file: File, opts?: { reapply?: boolean; awaiting?: number; since?: number; sessionViews?: ReadonlySet<StoredView> }) => Promise<unknown>;
   /**
    * Restore session work an earlier import held for a scan that was not open,
    * when it belongs to the layer with this viewer id (just opened).
@@ -352,14 +354,24 @@ export async function openScan(file: File, deps: OpenScanDeps): Promise<void> {
   }
   // A TIFF is an image, not a scan: it opens as an image layer over the scan.
   // The name decides, so other files show the opening status without a read first.
-  if (deps.openImageLayer && /\.tiff?$/i.test(file.name) && isTiffHead(new Uint8Array(await file.slice(0, 4).arrayBuffer()))) {
+  if (deps.openImageLayer && /\.tiff?$/i.test(file.name)) {
+    let head: ArrayBuffer;
     try {
-      await deps.viewerReady;
-      await deps.openImageLayer(file);
-    } finally {
+      head = await file.slice(0, 4).arrayBuffer();
+    } catch (err) {
       deps.setLoading(false);
+      deps.dropZone.setError(localFileUnreadable(file.name, err).message);
+      return;
     }
-    return;
+    if (isTiffHead(new Uint8Array(head))) {
+      try {
+        await deps.viewerReady;
+        await deps.openImageLayer(file);
+      } finally {
+        deps.setLoading(false);
+      }
+      return;
+    }
   }
   const controller = new AbortController();
   // A reload can open a stored file again while its old layer is closed.
@@ -1102,8 +1114,10 @@ export async function attachStaticCloud(
   if (pendingSession && freshProject) {
     const restoredM = new Set(viewer.measure.getMeasurements().map((m) => m.id));
     const restoredA = new Set(viewer.annotate.getAnnotations().map((a) => a.id));
+    const listed = savedViewsOf(deps.bookmarks);
+    const restoredV = new Set(listed?.list());
     const asOpened = deps.captureViewState?.();
-    void deps.importSession(pendingSession, { reapply: true, since: reapplySince }).then((ok) => {
+    void deps.importSession(pendingSession, { reapply: true, since: reapplySince, ...(listed ? { sessionViews: restoredV } : {}) }).then((ok) => {
       if (ok !== false || deps.scans.activeId !== id || sessionRestoreOvertaken(reapplySince)) return;
       const placedSince = viewer.measure.drafting || viewer.measure.getMeasurements().some((m) => !restoredM.has(m.id))
         || viewer.annotate.getAnnotations().some((a) => !restoredA.has(a.id));
@@ -1115,7 +1129,9 @@ export async function attachStaticCloud(
       } else {
         viewer.measure.reset(); viewer.annotate.reset();
       }
-      deps.bookmarks.clear(); deps.inspector.setViews([]);
+      if (listed) listed.restore(listed.list().filter((v) => !restoredV.has(v)));
+      else deps.bookmarks.clear();
+      deps.inspector.setViews(deps.bookmarks.names());
       const userSet = clipAndFiltersSince(asOpened, deps.captureViewState?.());
       // A clip box set on this scan, or on its preview, is not the session's.
       const putClipBack = deps.layerService.keepClip?.();

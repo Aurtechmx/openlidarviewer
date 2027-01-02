@@ -27,7 +27,7 @@ export interface ElevationFilterAxisDeps {
 }
 
 export const ELEVATION_FILTER_AXIS_CLEARED =
-  "Elevation filter cleared: a layer's up axis changed, so the height window set along the old axis no longer describes heights. Set the window again.";
+  "Elevation filter cleared: a layer's up axis changed, and its height window was set along the other axis. Set the window again.";
 
 /** Re-express the elevation filter after a layer's resolved up axis moved. */
 export function reexpressElevationFilter(deps: ElevationFilterAxisDeps): void {

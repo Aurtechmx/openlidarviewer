@@ -98,9 +98,11 @@ accuracy on a survey:
 | Information loss, Stop on information loss | `lossPreflight.test.ts`, `batchConverterLosses.test.ts` | `lossPreflight.spec.ts` |
 | Leave out classified noise | `noiseFreeSurface.test.ts` | `analysePanel.spec.ts` |
 | Level buttons in the Space panel | `levelClip.test.ts`, `levelReport.test.ts` | `indoorLevels.spec.ts` |
-| Floor plan from fitted walls | `floorPlanFittedWalls.test.ts`, `floorPlanReview.test.ts`, `floorPlanOtherShapes.test.ts` | none |
+| Floor plan from fitted walls | `floorPlanFittedWalls.test.ts`, `floorPlanReview.test.ts`, `floorPlanOtherShapes.test.ts`, `floorPlanUncertainDivider.test.ts`, `spaceReportBasis.test.ts` | `indoorLevels.spec.ts` |
 | Distance between two returns | `profileRuler.test.ts` | `profileRuler.spec.ts` |
-| PCD scanner fields | `pcdScanFields.test.ts` | none |
+| PCD scanner fields | `pcdScanFields.test.ts`, `pcdRecordAlignment.test.ts` | none |
+| Column names of point lists | `textHeaderChannels.test.ts`, `textNamesAndTitles.test.ts` | none |
+| Header counts below the points in the file | `headerCountLow.test.ts` | none |
 | Views with layer colours and clip box | `savedViewLayerColours.test.ts` | `savedViewLayerColours.spec.ts`, `restoredViewAndBox.spec.ts` |
 
 ## Evidence levels

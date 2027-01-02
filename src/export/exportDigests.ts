@@ -126,14 +126,15 @@ export function analysisSourceDigest(result: object, fallback: object | null, si
   return sourceDigestOf({ key: inputs.files[0] ?? result, streamed: inputs.streamed }, undefined, signal);
 }
 
-/** Resolve the record for an export in one call. */
+/** Resolve the record for an export in one call. With `waited`, the digest the caller waited for, no hash is read. */
 export async function resolveExportDigests(
   ref: ExportSourceRef | null | undefined,
   crs: CrsOriginInput | null | undefined,
   analysisInputSha256?: string | null,
   signal?: AbortSignal,
+  waited?: SourceDigest,
 ): Promise<ExportDigests> {
   // Read before the hash is awaited, with the rest of the scan's state.
   const credits = sourceCreditsOf(ref?.key);
-  return exportDigests(await sourceDigestOf(ref, undefined, signal), crs, analysisInputSha256, credits);
+  return exportDigests(waited ?? await sourceDigestOf(ref, undefined, signal), crs, analysisInputSha256, credits);
 }

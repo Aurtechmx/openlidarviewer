@@ -39,7 +39,7 @@ export interface StageTrack {
 }
 
 /** The part of the toast used by a task that can run while a file is opening. */
-export type TaskToast = Pick<DropZone, 'operation' | 'setProgress' | 'setCancelHandler' | 'setError'>;
+export type TaskToast = Pick<DropZone, 'operation' | 'idle' | 'setProgress' | 'setCancelHandler' | 'setError'>;
 
 /** One multi-file drop being opened in turn. */
 interface DropQueue {
@@ -459,6 +459,11 @@ export class DropZone {
     return this._op;
   }
 
+  /** True while the toast is hidden. */
+  get idle(): boolean {
+    return this.toast.classList.contains('olv-hidden');
+  }
+
   /**
    * Show the prominent blue blinking "Opening …" state — the first feedback a
    * scan open gives, before staged progress (decoding / uploading / rendering)
@@ -542,8 +547,10 @@ export class DropZone {
     // A message ends the tasks that drew before it, so none draws over it. The open goes on.
     let messages = 0;
     const operation = (): number => this._op + messages;
+    const idle = (): boolean => this.idle;
     return {
       get operation() { return operation(); },
+      get idle() { return idle(); },
       setProgress: (text, fraction, track) => {
         // While a file is opening, the trail shows the progress of that open, so a task does not change it.
         if (text !== null) this._showLine(text, fraction, this._open === null, track);

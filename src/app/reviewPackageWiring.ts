@@ -42,7 +42,7 @@ import { spanDays, type ScanTime } from '../terrain/change/acquisitionOrder';
 import { createReviewPanel, type PanelAnalysisRecord, type ReplayCheckName, type ReplayStatus, type ReviewPanel } from '../ui/reviewPanel';
 import { openAttachmentBlob } from '../ui/attachmentViewer';
 import { REVIEW_PACKAGE_EXTENSION } from '../io/sessionFile';
-import { withoutFlightPath, withoutSceneMarks } from './packagePictureHold';
+import { flightPathRevision, withPackageFlightPath, withoutSceneMarks } from './packagePictureHold';
 import { heldCheckpointComparison } from './heldCheckpointComparison';
 import { checkpointSummaryOffer } from './checkpointSummaryRecord';
 import { terrainFindingOffers } from './terrainFindingRecord';
@@ -267,6 +267,11 @@ export async function createReviewPackage(shell: ReviewShell): Promise<void> {
   preparing = true;
   try {
     await makeReviewPackage(shell);
+  } catch (e) {
+    // The writer below says its own failures. This one is a failure before the dialog opened.
+    shell.toast(classifyLoadError(e) === 'stale-chunk'
+      ? chunkFailureText('The review package tool')
+      : `The review package could not be prepared. ${packageErrorText(e)}`);
   } finally {
     preparing = false;
   }
@@ -309,6 +314,8 @@ async function makeReviewPackage(shell: ReviewShell): Promise<void> {
   const sessionLeftOut: string[] = [];
   // Loaded before the session is read, so that no wait lies between the session and the figures.
   const actions = await loadMeasurementExportActions().catch(() => null);
+  // Read before the session, so a path that arrives while it is read counts as another path.
+  const pathRevision = flightPathRevision();
   const json = await shell.sessionJson((sentence) => { sessionLeftOut.push(sentence); });
   if (typeof json !== 'string') {
     shell.toast(json.refused);
@@ -470,12 +477,15 @@ async function makeReviewPackage(shell: ReviewShell): Promise<void> {
       // A picture that cannot be made is left out and reported, and the package is still made.
       try {
         const take = () => withoutSceneMarks(() => shell.viewer.snapshot({ annotations, measurements: true, colorbar: true, onOverlays: () => noteChange(PICTURE) }));
-        const { value: png, leftOut } = await (choices.leaveOutFlightPath ? withoutFlightPath(take) : take());
+        const allowedPath = session.flightPath && !choices.leaveOutFlightPath ? pathRevision : null;
+        const { value: png, leftOut } = await withPackageFlightPath(allowedPath, take);
+        const pathChanged = allowedPath !== null && flightPathRevision() !== allowedPath;
         changedMeanwhile = seenChange.has(PICTURE) || sceneChanged() || changeFor(PICTURE) !== null;
         const jpeg = png && !changedMeanwhile ? await imageThumbnail(png, 1600) : null;
         if (jpeg) {
           overview = await bytesOf(jpeg);
           notes.push(...leftOut);
+          if (pathChanged) notes.push('The flight path changed during preparation. The picture may omit the saved path.');
         }
       } catch (e) {
         console.warn('[review package] the picture of the current view could not be made', e);

@@ -130,13 +130,13 @@ describe('a flight path and the scene it was opened over', () => {
 
   it('is removed by the shell when the scene closes or is replaced, and when the session import gives no path', () => {
     const retire = main.slice(main.indexOf('function retireSceneState(): void {'));
-    expect(retire.slice(0, retire.indexOf('\n}\n'))).toContain('flightPathModule?.removeFlightPath();');
+    expect(retire.slice(0, retire.indexOf('\n}\n'))).toContain('flightPathModule.removeFlightPath();');
     const remove = main.slice(main.indexOf('function removeCloud(id: string): void {'));
     const body = remove.slice(0, remove.indexOf('\n}\n'));
-    expect(body).toContain('flightPathModule?.flightPathScanRemoved();');
+    expect(body).toContain('flightPathModule.flightPathScanRemoved();');
     // After the next layer became the active one: the path is checked against it.
     expect(body.indexOf('flightPathScanRemoved')).toBeGreaterThan(body.indexOf('activateLayer(next)'));
     const restore = main.slice(main.indexOf('restoreFlightPath: (data) =>'));
-    expect(restore.slice(0, restore.indexOf('\n'))).toContain('flightPathModule?.removeFlightPath()');
+    expect(restore.slice(0, restore.indexOf('\n'))).toContain('flightPathModule.removeFlightPath()');
   });
 });

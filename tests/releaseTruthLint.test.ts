@@ -104,6 +104,18 @@ describe('lint:release-truth', () => {
     expect(isPublishedRelease(DEPOSITED, VERSION)).toBe(true);
   });
 
+  it('fails on a relative link in the notes of a stable version, whose text is the release page', () => {
+    const at = (version: string, notes: string) => problemsFor((p) =>
+      p === 'package.json' ? JSON.stringify({ ...JSON.parse(realRead(p)!), version })
+        : p === `docs/releases/RELEASE_NOTES_v${version}.md` ? notes : realRead(p)).filter((x) => x.includes('release page needs'));
+    const notes = 'See [usage](../usage.md#space) and [limits](KNOWN_LIMITATIONS_v9.9.9.md), [tag](https://example.org/a.md) and [below](#fixes).\n';
+    expect(at('9.9.9', notes)).toEqual([
+      expect.stringContaining('links to "../usage.md#space"'),
+      expect.stringContaining('links to "KNOWN_LIMITATIONS_v9.9.9.md"'),
+    ]);
+    expect(at('9.9.9-alpha.1', notes)).toEqual([]);
+  });
+
   it('fails on a present-tense prerelease "DISABLED in <pre>" claim', () => {
     // Rule 2 flags a present-tense claim tied to a prerelease identifier, at
     // stable versions too. Inject one; the surrounding subject is irrelevant.

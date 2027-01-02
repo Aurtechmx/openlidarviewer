@@ -23,13 +23,13 @@ import { buildFigureProvenance } from './figureProvenance';
 import { encodePngTextChunks } from './pngTextChunks';
 import { buildPresentationProvenance, type PresentationMode } from './presentationMode';
 import type { FigureCameraPose, FigureClassification, FigureClipSummary, FigureProvenanceSource } from './types';
-import { exportDigests, type ExportDigests } from '../science/exportDigestRecord';
+import { exportDigests, type ExportDigests, type SourceDigest } from '../science/exportDigestRecord';
 import { sourceDigestOf } from './exportDigests';
 
 /** Source digest and CRS origin for a single-source figure; none for a multi-layer one. */
-async function figureDigests(p: FigureProvenanceSource | null | undefined): Promise<ExportDigests | null> {
+async function figureDigests(p: FigureProvenanceSource | null | undefined, waited: SourceDigest | undefined): Promise<ExportDigests | null> {
   if (!p) return null;
-  return exportDigests(await sourceDigestOf(p.source), p.crs);
+  return exportDigests(waited ?? await sourceDigestOf(p.source), p.crs);
 }
 
 /** The per-figure facts a caller supplies; build identity is filled here. */
@@ -55,6 +55,8 @@ export interface FigureStampContext {
   readonly reconstructedShare?: number | null;
   /** The rendered source and CRS origin; null when several layers are visible. */
   readonly provenanceSource?: FigureProvenanceSource | null;
+  /** The digest of that source when the caller has waited for it; read here otherwise. */
+  readonly sourceDigest?: SourceDigest;
   /** The reference plane drawn in the capture, as its readout line; absent when none was. */
   readonly referencePlane?: string | null;
   /** Credits the rendered sources' publishers ask for. */
@@ -88,7 +90,7 @@ export async function stampFigureProvenanceOntoBlob(
       camera: context.camera ?? null,
       clip: context.clip ?? null,
       sourceInterpretation: context.sourceInterpretation ?? null,
-      digests: await figureDigests(context.provenanceSource),
+      digests: await figureDigests(context.provenanceSource, context.sourceDigest),
       referencePlane: context.referencePlane ?? null,
       sourceCredits: context.sourceCredits ?? [],
       classification: context.classification ?? null,

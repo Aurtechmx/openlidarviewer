@@ -80,7 +80,7 @@ import { compareCheckpoints } from '../src/validation/checkpointTerrain';
 import { fixtureGrid, fixtureRows, FIXTURE_ORIGIN } from './helpers/checkpointFixture';
 import { checkpointRecord, terrainFindingRecord, zoneRecord } from './helpers/analysisRecords';
 import { holdZoneSummary, type HeldZoneSummary } from '../src/app/heldZoneSummary';
-import { flightPathHeldBack } from '../src/app/packagePictureHold';
+import { flightPathChanged, flightPathHeldBack } from '../src/app/packagePictureHold';
 import { sessionApplied } from '../src/app/sessionApplied';
 import { packageContentLines } from '../src/review/packageContents';
 
@@ -746,6 +746,37 @@ function choices(over: Partial<ReviewPackageChoices> = {}): ReviewPackageChoices
 }
 
 describe('making a review package', () => {
+  it('explains a failed session snapshot once and allows a fresh attempt', async () => {
+    const json = await sessionJson();
+    const reason = 'This session could not be saved, because it would not open again.';
+    let attempts = 0;
+    const r = recorder({
+      sessionJson: async () => {
+        if (++attempts === 1) throw new Error(reason);
+        return json;
+      },
+      stableIdFor: stableIds,
+    }, makerViewer());
+    const before = panels.length;
+    await createReviewPackage(r.shell);
+    expect(r.toasts).toEqual([`The review package could not be prepared. ${reason}`]);
+    expect(dialog.inputs).toHaveLength(0);
+    expect(panels.length).toBe(before);
+    expect(downloads).toEqual([]);
+    expect(r.busy).toEqual([]);
+    await createReviewPackage(r.shell);
+    expect(dialog.inputs).toHaveLength(1);
+    expect(r.toasts).toHaveLength(1);
+  });
+
+  it('offers loading advice when a part of the session writer cannot load', async () => {
+    const r = recorder({ sessionJson: async () => { throw new Error('Failed to fetch dynamically imported module: /assets/session.js'); } });
+    await createReviewPackage(r.shell);
+    expect(r.toasts).toHaveLength(1);
+    expect(r.toasts[0]).toMatch(/^The review package tool could not load\. /);
+    expect(dialog.inputs).toHaveLength(0);
+  });
+
   it('shows why the session cannot be saved and opens no dialog', async () => {
     const r = recorder({ sessionJson: async () => ({ refused: 'A scan is still loading.' }) });
     await createReviewPackage(r.shell);
@@ -1262,7 +1293,44 @@ describe('making a review package', () => {
     const none = await make(plain, {});
     expect(none.offered).toMatchObject({ jobDetails: [], flightPath: null });
     expect(none.line).not.toContain('It also holds');
-    expect(held).toEqual([false, true, false]);
+    expect(held).toEqual([false, true, true]);
+  });
+
+  it.each(['session', 'dialog', 'snapshot'])('hides a path replaced during the %s and still makes the overview', async during => {
+    const g = globalThis as unknown as Record<string, unknown>;
+    g.createImageBitmap = async () => ({ width: 40, height: 20, close: () => {} });
+    g.OffscreenCanvas = class {
+      getContext() { return { drawImage: () => {} }; }
+      async convertToBlob() { return new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2])], { type: 'image/jpeg' }); }
+    };
+    try {
+      const path = { name: 'flight.csv', runs: [[1, 2, 3, 4, 5, 6]], skipped: 0, skippedLines: [] };
+      const json = JSON.stringify({ ...JSON.parse(await sessionJson()), flightPath: path });
+      const held: boolean[] = [];
+      dialog.next = choices({ includeOverview: true });
+      if (during === 'dialog') dialog.during = flightPathChanged;
+      const r = recorder({
+        sessionJson: async () => {
+          if (during === 'session') flightPathChanged();
+          return json;
+        },
+        stableIdFor: stableIds,
+      }, { ...makerViewer({ snapshot: async () => {
+        held.push(flightPathHeldBack());
+        await Promise.resolve();
+        if (during === 'snapshot') flightPathChanged();
+        held.push(flightPathHeldBack());
+        return new Blob([photo], { type: 'image/png' });
+      } }), streamingCloud: null });
+      await createReviewPackage(r.shell);
+      expect(held).toEqual([during !== 'snapshot', true]);
+      expect(flightPathHeldBack()).toBe(false);
+      expect(lastPanel().opts.manifest.artifacts.some(a => a.path === 'views/overview.jpg')).toBe(true);
+      expect(lastPanel().opts.notes).toContain('The flight path changed during preparation. The picture may omit the saved path.');
+    } finally {
+      delete g.createImageBitmap;
+      delete g.OffscreenCanvas;
+    }
   });
 
   it('takes the picture with the markers of the ticked findings only, in the order of the packaged session', async () => {

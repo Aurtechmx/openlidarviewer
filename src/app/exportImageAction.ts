@@ -27,6 +27,7 @@ import type { Viewer } from '../render/Viewer';
 import { increment as recordUsage } from '../diagnostics/usageCounters';
 import { loadModal, loadPngWorldFile } from '../lazyChunks';
 import { triggerDownload } from '../io/download';
+import { sourceDigestReady } from '../io/sourceFiles';
 import { sameExportTarget, EXPORT_SCAN_CHANGED_REFUSAL } from '../export/exportScanIdentity';
 import { recordErrorLedger } from './staleChunkReload';
 import { capturePointExportRequest, writePointExport, type PointExportRequestDeps } from './pointExportRequest';
@@ -68,6 +69,9 @@ export interface ExportImageActionDeps {
   /** Show a short notice: an export is waiting its turn, a view capture was saved without a map placement, or an image without its world file. */
   readonly notify?: (text: string) => void;
 }
+
+/** Why an image whose class banner no longer fits its pixels is not saved. */
+const CLASS_FILTER_CHANGED = 'The class filter changed while the image was being made, so nothing was saved. Export it again.';
 
 const MODE_LABEL: Record<string, string> = {
   'orthographic-rgb': 'view capture',
@@ -123,7 +127,8 @@ function renderAndSave(
   progress.setProgress(`Exporting ${label}…`);
   // Thread the active class-scope stamp so a filtered export carries the
   // "showing N of M classes" banner; empty when nothing is hidden.
-  const render = () => viewer.exportImage(mode, {}, deps.currentClassScopeStamp());
+  let stamp = '';
+  const render = () => viewer.exportImage(mode, {}, (stamp = deps.currentClassScopeStamp()));
   return (deps.withoutReferencePlane ? deps.withoutReferencePlane(render) : render())
     .then(async (result) => {
       // The scan moved while the Studio loaded or rendered. The bytes in hand
@@ -132,6 +137,9 @@ function renderAndSave(
       if (!sameExportTarget(requestedTarget, deps.scans.activeExportTargetId())) {
         throw new Error(EXPORT_SCAN_CHANGED_REFUSAL);
       }
+      // The pixels are drawn with the filter as it is then. The banner and the
+      // check that places the image on a map use the stamp read before.
+      if (deps.currentClassScopeStamp() !== stamp) throw new Error(CLASS_FILTER_CHANGED);
       // Georeferenced ortho path: when the exporter returned world-file data
       // (true top-down ortho frame + known world origin + CRS WKT), the download
       // is one ZIP — PNG + `.pgw` + `.prj` — that GIS software place directly.
@@ -227,10 +235,11 @@ export function runPointExport(
   const written = request.cloud;
   const colourMissing = written.colors ? countAttributeInvalid(written.attributeInvalid, ATTR_COLOUR_INVALID, written.pointCount) : 0;
   const losses = spectralLosses(request.source.metadata?.spectral, { colourMissing }, format);
-  // A filtered file says how much of the scan it holds while it is written.
+  // A filtered file says how much of the scan it holds while it is written, and any file says that it waits for its source checksum.
   const write = (): Promise<void> => {
-    if (request.selection) io.progress.setProgress(`Exporting ${request.selection}`);
-    return settleFileExport(writePointExport(request, io).then(() => { if (request.selection) io.progress.setProgress(null); }), io.progress);
+    const line = request.selection ? `Exporting ${request.selection}` : sourceDigestReady(request.digestSource.key) ? null : 'Checking the source file…';
+    if (line) io.progress.setProgress(line);
+    return settleFileExport(writePointExport(request, io).then(() => { if (line) io.progress.setProgress(null); }), io.progress);
   };
   if (losses.length === 0) return write();
   return confirmReducedCopy(format, losses).then((ok) => (ok ? write() : undefined));

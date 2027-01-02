@@ -304,7 +304,7 @@ When an interior has more than one level, each level has a button under Storeys 
 
 1. Press a level. The clip box closes on it, and the figures, the space report and the floor plan cover that level only.
 2. Check that the box does not cut through a floor or ceiling, as it can on stairs and split levels.
-3. Press Floor plan preview for the plan (experimental). In a building with straight walls it shows doorways, windows and room areas.
+3. Press Floor plan preview for the plan (experimental). It needs a level chosen. In a building with straight walls it shows doorways, windows and room areas; an area marked ~ is an estimate.
 4. Press All levels to put back the clip you had before.
 
 A floor plan is for orientation and not for construction. It can miss a door or window, and it can draw a tall wardrobe as a wall. The rules are in [usage.md](usage.md#space-and-object-scans).
