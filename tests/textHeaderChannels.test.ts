@@ -44,7 +44,7 @@ describe('a comment of names over a first record that cannot be read', () => {
   it('says when the names do not fit the first record', async () => {
     const cloud = await open('walls.xyz', '# name x y z\n1 2 3 wall\n4 5 6 floor\n');
     expect(points(cloud)).toEqual([[1, 2, 3], [4, 5, 6]]);
-    expect(warnings(cloud)).toContain('(name, x, y, z) does not fit the first record (line 2), so it was not used. The columns were read by position.');
+    expect(warnings(cloud)).toContain('(name, x, y, z) does not fit the first record (line 2), so it was not used. Columns 1 to 3 were read as x, y and z.');
   });
 
   it('a header row after the comment wins', async () => {

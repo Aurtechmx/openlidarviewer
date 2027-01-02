@@ -33,7 +33,7 @@ describe('a comment of names over records with another number of fields', () => 
     ['a point number it names', 'a.xyz', '# id x y z\n101 300 5000 12 45\n107 301 5001 13 46\n', '(id, x, y, z) has 4 names but the first record has 5 fields'],
     ['X Y Z over an unnamed column', 'a.xyz', '// X Y Z\n300 5000 12 45\n301 5001 13 46\n', '(X, Y, Z) has 3 names but the first record has 4 fields'],
   ])('is reported with %s', async (_, name, text, said) => {
-    expect(warnings(await open(name, text))).toContain(`${said}, so it was not used. The columns were read by position.`);
+    expect(warnings(await open(name, text))).toContain(`${said}, so it was not used. Columns 1 to 3 were read as x, y and z.`);
   });
 
   it('does not move names that hold the point number one column on', async () => {
@@ -90,18 +90,18 @@ describe('a semicolon table whose first name or first value is empty', () => {
 describe('a comment of names that map no x, y and z', () => {
   const between = ['', '# exported by hand\n', 'Scan start\n', 'nan nan nan\n'];
   it.each(['# y_ft x_ft z_ft', '# lon northing z'])('%s is refused whatever line follows it', async (names) => {
-    for (const line of between) await expect(open('a.xyz', `${names}\n${line}${NORTH_FIRST}`)).rejects.toThrow(/^The header (names|pairs)/);
+    for (const line of between) await expect(open('a.xyz', `${names}\n${line}${NORTH_FIRST}`)).rejects.toThrow(/^The comment \([^)]*\) (names|pairs)/);
   });
 
-  it('North, East, Elevation is refused as it is in a header row', async () => {
-    for (const marker of ['', '# ']) {
-      await expect(open('a.csv', `${marker}North,East,Elevation\n5000,300,12\n5001,301,13\n`)).rejects.toThrow('names Elevation but no x or y column');
-    }
+  it('North, East, Elevation is refused in a header row and named in a comment', async () => {
+    const rows = '5000,300,12\n5001,301,13\n';
+    await expect(open('a.csv', `North,East,Elevation\n${rows}`)).rejects.toThrow('names Elevation but no x or y column');
+    expect(warnings(await open('a.csv', `# North,East,Elevation\n${rows}`))).toMatch(/^The comment \(North, East, Elevation\) names Elevation but no x or y column\. .* Columns 1 to 3 were read as x, y and z\.$/);
   });
 
   it('north east up is reported', async () => {
     for (const line of between.slice(0, 2)) {
-      expect(warnings(await open('a.xyz', `# north east up\n${line}${NORTH_FIRST}`))).toContain('(north, east, up) names no x, y or z column, so it was not used. The columns were read by position.');
+      expect(warnings(await open('a.xyz', `# north east up\n${line}${NORTH_FIRST}`))).toContain('(north, east, up) names no x, y or z column, so it was not used. Columns 1 to 3 were read as x, y and z. If that is wrong, name the columns x, y and z (or easting, northing, elevation).');
     }
   });
 
@@ -129,8 +129,16 @@ describe('a list of columns that cannot be mapped, beside another comment', () =
   const beside = (list: string, prose: string): string[] => [`# ${list}\n# ${prose}\n`, `# ${prose}\n# ${list}\n`, `# ${list}\n\n// ${prose}\n`, `# ${prose}\n# surveyed 2019\n# ${list}\n`];
 
   it.each(PROSE)('is refused as it is alone: %s', async (prose) => {
-    for (const list of ['id x_ft y_ft z_ft', 'point north east up', 'id east north up']) {
-      for (const head of [`# ${list}\n`, ...beside(list, prose)]) await expect(open('a.xyz', `${head}${NUMBERED}`), head).rejects.toThrow(/^The header names /);
+    for (const head of ['# id x_ft y_ft z_ft\n', ...beside('id x_ft y_ft z_ft', prose)]) await expect(open('a.xyz', `${head}${NUMBERED}`), head).rejects.toThrow(/^The comment \([^)]*\) names /);
+    // East, north and up are not read, so they refuse the load in the last comment only, and not under one that names x, y and z.
+    const named = /(x y z|easting northing height|z y x)/.test(prose);
+    for (const list of ['point north east up', 'id east north up']) {
+      for (const head of [`# ${list}\n`, ...beside(list, prose)]) {
+        const said = open('a.xyz', `${head}${NUMBERED}`).then(warnings, (e: Error) => `refused: ${e.message}`);
+        expect(await said, head).toContain(`The comment (${list.split(' ').join(', ')}) names no x, y or z column, and ${list.split(' ')[0]} is not a coordinate.`);
+        if (head.endsWith(`# ${list}\n`) && (!named || head.startsWith(`# ${list}`))) expect(await said, head).toMatch(/^refused: /);
+        if (named && !head.startsWith(`# ${list}`)) expect(await said, head).not.toMatch(/^refused: /);
+      }
     }
     for (const head of beside('northing_ft easting_ft elevation_ft', prose)) await expect(open('a.xyz', `${head}${NORTH_FIRST}`), head).rejects.toThrow('with a unit (ft)');
     for (const head of beside('code x_ft y_ft z_ft quality', prose)) await expect(open('a.xyz', `${head}101 300 5000 12 4\n205 301 5001 13 4\n`), head).rejects.toThrow('with a unit (ft)');
@@ -139,7 +147,7 @@ describe('a list of columns that cannot be mapped, beside another comment', () =
   it.each(PROSE)('is named in a warning when its names do not match the record: %s', async (prose) => {
     for (const head of beside('id x_ft y_ft z_ft', prose)) {
       const cloud = await open('a.xyz', `${head}${NUMBERED.replaceAll('\n', ' 7\n')}`);
-      expect(warnings(cloud), head).toContain('The comment that names the columns (id, x_ft, y_ft, z_ft) has 4 names but the first record has 5 fields, so it was not used. ');
+      expect(warnings(cloud), head).toContain('The comment (id, x_ft, y_ft, z_ft) has 4 names but the first record has 5 fields, so it was not used. ');
     }
     for (const head of beside('north east up', prose)) {
       expect(warnings(await open('a.xyz', `${head}${NORTH_FIRST}`)), head).toContain('(north, east, up) names no x, y or z column, so it was not used. ');
@@ -160,7 +168,7 @@ describe('a list of columns that cannot be mapped, beside another comment', () =
 
   it('is named in a warning beside a line of title with a word for each field', async () => {
     for (const head of ['# id x_ft y_ft z_ft\nx y z coordinates\n', 'x y z coordinates\n# id x_ft y_ft z_ft\n']) {
-      expect(warnings(await open('a.xyz', `${head}${NUMBERED}`)), head).toMatch(/^The header names x_ft, y_ft and z_ft with a unit \(ft\).* The columns were read as the line \(x, y, z, coordinates\) names them\.$/);
+      expect(warnings(await open('a.xyz', `${head}${NUMBERED}`)), head).toMatch(/^The comment \(id, x_ft, y_ft, z_ft\) names x_ft, y_ft and z_ft with a unit \(ft\).* The columns were read as the line \(x, y, z, coordinates\) names them\.$/);
     }
   });
 
@@ -175,7 +183,7 @@ describe('a list of columns that cannot be mapped, beside another comment', () =
   it('says which comment the columns were read from', async () => {
     const cloud = await open('a.xyz', `# y x z coordinates\n# north east up\n5000 300 12 7\n5001 301 13 7\n`);
     expect(points(cloud)).toEqual(EAST_FIRST);
-    expect(warnings(cloud)).toBe('The comment that names the columns (north, east, up) has 3 names but the first record has 4 fields, so it was not used. The columns were read as the comment (y, x, z, coordinates) names them.');
+    expect(warnings(cloud)).toBe('The comment (north, east, up) has 3 names but the first record has 4 fields, so it was not used. The columns were read as the comment (y, x, z, coordinates) names them.');
   });
 
   it('is refused when its order is not the one the columns were read in', async () => {
@@ -190,8 +198,12 @@ describe('a list of columns that cannot be mapped, beside another comment', () =
     }
   });
 
-  it('is refused alone, or as the last comment beside prose, although its names are in place', async () => {
-    for (const head of ['# x_ft y_ft z_ft code\n', '# x y z in feet or so\n# x_ft y_ft z_ft code\n']) await expect(open('a.xyz', `${head}300 5000 12 7\n301 5001 13 7\n`), head).rejects.toThrow('with a unit (ft)');
+  it('is refused alone although its names are in place, and named under a comment that names x, y and z', async () => {
+    const rows = '300 5000 12 7\n301 5001 13 7\n';
+    await expect(open('a.xyz', `# x_ft y_ft z_ft code\n${rows}`)).rejects.toThrow('with a unit (ft)');
+    const cloud = await open('a.xyz', `# x y z in feet or so\n# x_ft y_ft z_ft code\n${rows}`);
+    expect(points(cloud)).toEqual(EAST_FIRST);
+    expect(warnings(cloud)).toContain('with a unit (ft)');
   });
 
   it.each([
@@ -213,7 +225,7 @@ describe('a list of columns that cannot be mapped, beside another comment', () =
     for (const head of beside('x_ft y_ft z_ft', 'x y z')) {
       const cloud = await open('a.xyz', `${head}300 5000 12\n301 5001 13\n`);
       expect(points(cloud)).toEqual(EAST_FIRST);
-      expect(warnings(cloud), head).toMatch(/^The header names x_ft, y_ft and z_ft with a unit \(ft\).* The columns were read as the comment \(x, y, z\) names them\.$/);
+      expect(warnings(cloud), head).toMatch(/^The comment \(x_ft, y_ft, z_ft\) names x_ft, y_ft and z_ft with a unit \(ft\).* The columns were read as the comment \(x, y, z\) names them\.$/);
     }
     for (const head of beside('id x_ft y_ft z_ft', 'x y z')) await expect(open('a.xyz', `${head}${NUMBERED}`), head).rejects.toThrow('with a unit (ft)');
   });

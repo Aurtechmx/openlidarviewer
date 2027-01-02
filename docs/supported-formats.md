@@ -34,16 +34,19 @@ XYZ, CSV, ASC and TXT files give x, y and z on each line, with colour and intens
 
 Header names:
 
-- A comment that names x, y and z (`# intensity x y z`) gives the columns when as many values stand in the first record. Another comment, a title, a point count or a record with `nan` may follow it. A delimiter at the end of a record is not a column. When the names do not fit, the columns are read by position and a load warning names them.
+- A comment that names x, y and z (`# intensity x y z`) gives the columns when as many values stand in the first record. Another comment, a title, a point count or a record with `nan` may follow it. A delimiter at the end of a record is not a column. When the names do not fit, or there are more of them than the first record has values, the columns are read by position and a load warning names one such comment.
+- A label before the names in a comment is left out: `# Fields: x y z`, `# Format:`, `# Header:`, `# Names:`, `# Column names:`, `# Columns (4):`, `# Data:`, or the words columns, fields, format, coordinates, names or order without a colon. Names behind any other label (`# Rotation order: z y x`) are not used, and a load warning names them when they would change how the file is read. A `# columns:` line has its own rule: it maps x, y and z or the file is refused.
+- Names above rows of values in the comments, such as a list of scanner positions, head a table there. A row counts when it has a value for each name and numbers under x, y and z. The names are not used, and a load warning says so, when the first record has another number of values than the row, or a number where the row has a word under a name such as `station`. Between spaces, a single row needs a digit in that word (`S1`). Otherwise the rows could be records that were commented out: the names are followed, with a load warning when that changes how the file is read.
 - A header row may stand under any number of title lines.
 - A header such as `;x;y;z` has an empty first name when its records have one column more: x, y and z are then columns 2 to 4, and a load warning says so. Otherwise the semicolon marks a comment.
 - Lines may end in a newline, a carriage return or both.
 - A first line that names x, y and z, holds no number, or starts with a word (a title such as `Site A 2023`) is not read as a point.
 - The height column can be named `elevation`, `height`, `altitude`, `elev`, `alt` or `h`. The position columns can be `easting` and `northing`, `lon` (or `long`, `lng`) and `lat`, or `e` and `n`. An exact `x`, `y` or `z` wins over these names, and the single letters come last.
+- Intensity can be named `intensity`, `reflectance`, `reflectivity` or `amplitude`. A column named `intensity` wins over the other three, and so does a column named `I` in an XYZI file. When a file has more than one of the other three, the first one in the row is read; name the one you want `intensity`. Negative values of the three, as in decibels, are shifted for display to start at 0, and a load warning gives the shift. Negative values in a column named `intensity` are shown as 0.
 - The position columns are read as a pair: `x` and `y`, or `easting` and `northing`, before `lon` and `lat`. The load warning names the columns left unread.
 - Names may be separated by commas, semicolons, tabs or spaces, and may be quoted. In a tab-separated header a name may hold a space (`Point ID`), and an empty field between two tabs keeps the columns after it in place. Repeated tabs that only line the columns up are read as one separator when the header's name count, or a record with no empty field, shows it.
 - x, y and z that all name one unit, metres (`easting_m`, `X (m)`, `z [m]`) or US survey feet (`x_usft`), are read in that unit, horizontally and vertically, as local coordinates with no CRS. The scan report and exports name the column names as the source of the unit. No value is converted.
-- The names may also sit in a comment line above the data, as CloudCompare (`//X Y Z R G B`), MATLAB (`% x y z`) and numpy (`# id x y z`) write them, when that line holds one name for each column. A metadata comment such as `# instrument: total station` between the names and the data does not change that.
+- The names may also sit in a comment line above the data, as CloudCompare (`//X Y Z R G B`), MATLAB (`% x y z`) and numpy (`# id x y z`) write them, when that line holds one name for each column. A slash with a space after it (`/ X Y Z`) marks a comment too. A metadata comment such as `# instrument: total station` between the names and the data does not change that.
 
 Refused headers (the message names the columns found):
 
@@ -56,19 +59,21 @@ Refused headers (the message names the columns found):
 - a unit in the column names that disagrees with the unit of the file's `# crs:`, `# horizontal-unit:` or `# vertical-unit:` line or, with no `# vertical-unit:` line, of the code on its `# vertical-crs:` line;
 - a `# horizontal-unit:` line that disagrees with the `# crs:` line;
 - longitude and latitude columns named with `_deg` (rename them `lon` and `lat`);
-- no x, y or z, with an id, index, name, class, time, intensity or colour column among the first three, or a `# columns:` line that lists names without x, y and z;
-- two comment lines, or a comment line and a `# columns:` line, that map the columns differently;
-- more names than the first record has columns;
+- no x, y or z, with an id, index, name, class, time, intensity or colour column among the first three, such as the header row `time,x_coord,y_coord,z_coord`, or a `# columns:` line that lists names without x, y and z;
+- two comment lines, or a comment line and a `# columns:` line, that give one value two different columns (a comment without a name for each column gives way to one that has them);
+- a header row whose x, y or z stands past the last column of the first record;
 - repeated tabs where nothing shows whether they are one separator or empty fields;
-- a `# columns:` line or header row after data that changes the column order or meaning (the line is named; a repeated identical header is skipped);
+- a `# columns:` line, header row or comment with one name for each column between two records that changes the column order or meaning (the line is named; a repeated identical header is skipped, and names after the last record change nothing);
 - appended OpenLiDARViewer XYZ exports whose parts declare different coordinate systems, horizontal units, vertical coordinate systems, vertical axis directions or vertical units (split the file and open each part);
 - records with empty tab fields that fit neither the header nor the first record, and a headerless file whose records all have an empty field.
 
+The last comment above the data is refused as a header row is, when it holds one name for each column and its names are ones the viewer reads. An earlier comment is refused only when it names three coordinates, or holds column names alone, and x, y and z are neither columns 1 to 3 nor columns 2 to 4 behind a point number that counts up from 0 or 1. Any other comment that lists columns gives a load warning.
+
 A change of column meaning with no header line is not detected.
 
-A file that names no columns, or whose header holds names the viewer does not know at all, is read by position, as x, y and z from its first three columns. For an unknown header, and for a first line of words that could be a title or a header, the scan report carries a load warning that names the line and says columns 1 to 3 were read as x, y and z.
+A file that names no columns, or whose header holds names the viewer does not know at all, is read by position, as x, y and z from its first three columns. For an unknown header, and for a first line of words that could be a title or a header, the scan report carries a load warning that names the line and says columns 1 to 3 were read as x, y and z. A comment that lists columns under such names (`# time,x_coord,y_coord,z_coord`, `# Y_UTM X_UTM Z_UTM`) is named in the same way, unless a header row or a `# columns:` line names every column. A remark such as `# points (x, y, z)` gives no warning. Neither do values such as `# ref_lat=52.5 ref_lon=13.4`, nor a comment of words that could be prose, such as `# Hochwert Rechtswert Hoehe`. Name the columns x, y and z to be sure.
 
-When such a file has four or more columns and its first column is a whole number, written without a decimal point, that starts at 0 or 1 and counts up by 1 on every row (at least three rows), that column is read as a point id: x, y and z come from columns 2 to 4, and colour from columns 5 to 7 when there are seven or more. The load warning says so. One row that breaks the count, or one record skipped for an unreadable x, y or z, leaves the whole file read from columns 1 to 3. A record skipped for its extra values stands for one row of the count. A comment that names the columns and leaves the point number out names columns 2 onward.
+When such a file has four or more columns and its first column is a whole number, written without a decimal point, that starts at 0 or 1 and counts up by 1 on every row (at least three rows), that column is read as a point id: x, y and z come from columns 2 to 4, and colour from columns 5 to 7 when there are seven or more. The load warning says so. One row that breaks the count, or one record skipped for an unreadable x, y or z, leaves the whole file read from columns 1 to 3. So does a header row, or a comment with one name for each column, that puts x, y and z there, as `x_coord y_coord z_coord intensity` does, and so does a comment of x, y and z alone. A record skipped for its extra values stands for one row of the count. Any other comment that names the columns and leaves the point number out, such as `# Y X Z`, names columns 2 onward.
 
 A file whose columns 4 to 6 hold colour on every row (whole numbers from 0 to 255, or values from 0 to 1), while columns 5 to 7 do not, is read as x, y, z, red, green, blue even when its first column counts up that way, with a load warning. A first line that names the columns, such as `x y z intensity` or `id x y z`, settles either case.
 
@@ -112,7 +117,7 @@ Full resolution:
 
 | Streamed source | Written | Refused when |
 | --- | --- | --- |
-| Local LAS or LAZ streamed from disk | Every point, or every point the clip keeps | More than fits in 1 GiB of records; a LAZ chunk table the reader cannot use |
+| Local LAS or LAZ streamed from disk | Every point, or every point the clip keeps | More than fits in 1 GiB of records; a header point count above or below the records the file holds; a LAZ chunk table the reader cannot use |
 | COPC alone, with Convert at full resolution ticked | Every point in a Keep inside clip box | No clip or Keep outside; more than 1 GiB of records; more than 100,000 nodes |
 | EPT, 3D Tiles, or COPC beside another scan | The display sample, labelled as one | Not read again from the source |
 
@@ -238,7 +243,7 @@ A `.tif` or `.tiff` opened beside a scan is drawn as an image layer under the po
 Truncated files:
 
 - A LAS, PTX or PTS file that ends early opens with the records it holds and reads "Truncated: N of M points read". A truncated LAZ is refused. A PTS with no count line has no declared total to compare against.
-- A LAS, LAZ, PCD or binary PLY whose header declares fewer points than the file holds opens with the declared points and says how many were left. Correct the count in the header to open the rest. Until then the full-resolution export of the streamed file and the ground points export are refused.
+- A LAS, LAZ, binary PCD or binary PLY whose header declares fewer points than the file holds opens with the declared points and says how many were left, streamed from disk or not. Correct the count in the header to open the rest. Until then the full-resolution export of the streamed file and the ground points export are refused. In a LAZ of point formats 0 to 5, points past the declared count are found only when they reach into a further chunk (a block of points, mostly 50,000). In a LAS, points that start far outside the extent in the header are left out without a warning ([limitations.md](limitations.md#truncated-files)).
 - In a PTX, a short block followed by a valid block header ends at that header, and the file reads as partial. Reading stops at the first short block whose following lines cannot be read as a header.
 
 PTS and PTX:
