@@ -927,6 +927,20 @@ describe('truncated static source (partial-static read scope)', () => {
     expect(fromLive).toContain('Truncated: 4 of 2,601 points read');
   });
 
+  it('prints it for a truncated file streamed from disk', async () => {
+    const record = buildProfileProvenance({
+      capturedAt: '2026-01-01T00:00:00.000Z',
+      up: [0, 0, 1],
+      sources: [{ slot: 0, layerId: 'streaming:a.las', displayName: 'Streaming source (1 resident nodes)', classification: 'producer', streaming: true, truncation: { read: 100, declared: 300, lowCount: true } }],
+      accepted: { count: 3, sourceSlot: [0, 0, 0] },
+      excludedClasses: NON_GROUND_CLASSES,
+      units: { linearUnit: 'metre', verticalReference: 'orthometric', verticalMetresPerUnit: 1 },
+    });
+    const text = drawnPdfProse(await buildProfilePdf({ name: 'P', samples: ramp(16), generatedAt: FIXED_DATE, provenance: record }));
+    expect(text).toContain('Coverage: Truncated: 100 of 300 points read. The profile is sampled from the points read, not the whole file.');
+    expect(text).toContain('incomplete read');
+  });
+
   it('leaves a complete static source unchanged', async () => {
     const rec = truncatedRecord(null);
     expect('truncation' in rec.sources[0]!).toBe(false);

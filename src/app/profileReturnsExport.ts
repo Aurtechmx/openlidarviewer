@@ -42,6 +42,7 @@ import { ownerIdsOf } from './measurementOwnership';
 import { pauser } from './pagePause';
 import { describeFileRead } from '../science/profileFileRead';
 import { strongEtagOf } from '../io/remoteSourceIdentity';
+import { truncatedBasisLine, truncationOf } from '../io/truncation';
 
 import type { ChunkDecoder } from '../io/copc/copcChunkDecode';
 import type { StreamingSource } from '../render/streaming/StreamingSource';
@@ -77,7 +78,7 @@ export class ProfileReturnsRefusal extends Error {
 
 /** The open streamed scan, with what reads points from its source. */
 export interface StreamedScan {
-  readonly cloud: Pick<StreamingSource, 'kind' | 'name' | 'sourceDigest'> & Parameters<typeof streamedMetadata>[0];
+  readonly cloud: Pick<StreamingSource, 'kind' | 'name' | 'sourceDigest' | 'truncation'> & Parameters<typeof streamedMetadata>[0];
   readonly decoder: ChunkDecoder | null;
   /** Static scans open beside it. */
   readonly statics: number;
@@ -343,6 +344,8 @@ export async function exportProfileReturns(ports: ProfileReturnsPorts, r: Profil
     const cloud = snap.clouds.get(s.id);
     if (cloud) digests.set(s.id, await digestOf(cloud));
   }));
+  const streamDigest = streamed ? await sourceDigestOf({ key: {}, streamed: true }) : null;
+  const streamCut = truncationOf({ metadata: { truncation: snap.stream?.truncation ?? undefined } });
   const sources = refs.map((s): ProfileReturnsSource => {
     const reader = readers(s.kind, s.id);
     const cloud = s.kind === 'static' ? snap.clouds.get(s.id) : undefined;
@@ -374,6 +377,8 @@ export async function exportProfileReturns(ports: ProfileReturnsPorts, r: Profil
               sourceSha256Note: digest ? digest.note : 'not available: the source was closed or replaced, or shares its id with another open scan',
             },
           }
+        : streamCut && streamDigest
+        ? { basis: { pointBasis: truncatedBasisLine(streamCut, streamCut.read, false), sourceSha256: streamDigest.sha256, sourceSha256Note: streamDigest.note } }
         : {}),
       // Without a scene origin there is no world coordinate to write.
       ...(origin === null || typeof reader === 'string'
@@ -398,7 +403,7 @@ export async function exportProfileReturns(ports: ProfileReturnsPorts, r: Profil
     crsName: context.crs,
     crs,
     credits: context.credits,
-    digests: streamed || single ? exportDigests(streamed ? await sourceDigestOf({ key: {}, streamed: true }) : single, crs) : null,
+    digests: streamed || single ? exportDigests(streamDigest ?? single, crs) : null,
   });
   // With no shared datum the heights stay in the scene's own frame.
   const verticalReference = resolveProfileVerticalReference({

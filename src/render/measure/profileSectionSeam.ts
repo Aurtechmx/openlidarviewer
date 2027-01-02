@@ -176,6 +176,8 @@ export interface ProfileSectionSeamDeps {
   streamingLayerId?: () => string | null;
   /** The point data record format the streamed source declares (COPC), or undefined (EPT). */
   streamingPointFormat?: () => number | undefined;
+  /** The truncation of the open streamed file, or null / absent for a complete read. */
+  streamingTruncation?: () => Truncation | null | undefined;
 }
 
 /**
@@ -203,7 +205,7 @@ export interface ProfileSeriesResult {
   withheld: WithheldReadCounts;
   /** The method tag the series was sampled under. */
   method: string;
-  /** Truncation note when a static source read was truncated; absent otherwise. */
+  /** Truncation note when a source file was not read whole; absent otherwise. */
   coverageNote?: string;
   /**
    * The sources the series read, with the corridor's accepted count per
@@ -687,7 +689,8 @@ export function createProfileSectionSeam(deps: ProfileSectionSeamDeps): ProfileS
       take({ pos, cls }, node.channels, true);
     }
     if (total === 0) return null;
-    const coverageNote = combinedTruncationNote(statics.map(({ layer }) => layer.truncation));
+    const streamCut = residents.length > 0 ? deps.streamingTruncation?.() ?? null : null;
+    const coverageNote = combinedTruncationNote([...statics.map(({ layer }) => layer.truncation), streamCut]);
     // Flatten — cheap because only the resident set is walked. The assembler
     // folds each layer's Float64 placement into the project frame as it
     // copies (identity while mounting is off = the same bytes as before).
@@ -744,6 +747,7 @@ export function createProfileSectionSeam(deps: ProfileSectionSeamDeps): ProfileS
                 classification: streamingClassified ? ('producer' as const) : ('absent' as const),
                 streaming: true,
                 coverage: held ? null : deps.streamingCoverage(),
+                truncation: streamCut,
               }]
             : []),
         ],

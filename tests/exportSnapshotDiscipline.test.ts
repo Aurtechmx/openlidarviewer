@@ -123,12 +123,15 @@ describe('figure and report exports describe the scan they captured', () => {
   it('figure provenance is sourced when the pixels are taken', () => {
     // Read after the compositing awaits, a view change or scan swap while the
     // report and banner were drawn stamped another view's camera and CRS.
-    const captureAt = BASEMODE.indexOf('const blob = capture.blob;');
+    const factsAt = BASEMODE.indexOf('const readFacts = () => ({');
     const stampAt = BASEMODE.indexOf('stampFigureProvenanceOntoBlob(');
-    expect(captureAt).toBeGreaterThan(-1);
-    const between = BASEMODE.slice(captureAt, stampAt);
-    expect(between).toMatch(/figureViewContext\?\.\(\)/);
-    expect(between).toMatch(/adapter\.crsLabel\(\)/);
+    expect(factsAt).toBeGreaterThan(-1);
+    const facts = BASEMODE.slice(factsAt, BASEMODE.indexOf('});', factsAt));
+    expect(facts).toMatch(/figureViewContext\?\.\(\)/);
+    expect(facts).toMatch(/adapter\.crsLabel\(\)/);
+    expect(facts).not.toMatch(/await/);
+    // Right behind the picture, while its layers are the ones shown.
+    expect(BASEMODE).toMatch(/const picture = await takePicture\(\);\s+context\.onCapture\?\.\(\);\s+return \{ \.\.\.picture, \.\.\.readFacts\(\) \};/);
     // ...and not re-read at stamping time.
     expect(BASEMODE.slice(stampAt)).not.toMatch(/adapter\.crsLabel\(\)/);
   });

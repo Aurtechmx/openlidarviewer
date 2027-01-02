@@ -78,6 +78,106 @@ describe('a LAS header that declares too few points', () => {
   });
 });
 
+describe('whole records of data after the points', () => {
+  const BOX = 179;
+  const formats = [['1.2', 0], ['1.2', 3], ['1.4', 6]] as const;
+  const withCount = (version: '1.2' | '1.4', pdrf: 0 | 3 | 6, held: number, declared: number): Uint8Array => {
+    const u = buildLas({ version, pdrf, points: points(held) });
+    const v = new DataView(u.buffer);
+    if (version === '1.4') v.setBigUint64(POINT_COUNT_14, BigInt(declared), true);
+    else v.setUint32(POINT_COUNT_12, declared, true);
+    return u;
+  };
+  /** Max and min per axis, as the header stores them. */
+  const boxed = (u: Uint8Array, box: readonly number[]): Uint8Array => {
+    box.forEach((value, i) => new DataView(u.buffer).setFloat64(BOX + i * 8, value, true));
+    return u;
+  };
+  /** The header box of records `from` up to `to`. */
+  const boxOf = (from: number, to: number): number[] => [10 + to - 1, 10 + from, 20 + to - 1, 20 + from, 3 + 0.01 * (to - 1), 3 + 0.01 * from];
+  const reads = async (u: Uint8Array): Promise<PointCloud['metadata'][]> => [
+    (await loadLas(bufferOf(u), 'las')).metadata, (await loadLasFromFile(fileOf(u, 'a.las'))).metadata,
+  ];
+
+  it.each(formats)('are not points when they lie outside the header box that holds the declared points (LAS %s, format %i)', async (version, pdrf) => {
+    const u = withCount(version, pdrf, 10, 10);
+    const length = new DataView(u.buffer).getUint16(105, true);
+    for (const records of [1, 2, 7]) {
+      const file = followedBy(u, new Uint8Array(records * length).map((_, i) => ((i * 37) % 250) + 1));
+      for (const metadata of await reads(file)) {
+        expect(metadata?.truncation).toBeUndefined();
+        expect((metadata?.loadWarnings ?? []).join(' ')).toBe('');
+      }
+      const sliced = await openSlicedLas(new ArrayBufferRangeSource(bufferOf(file)));
+      expect(sliced.truncation).toBeUndefined();
+      const walked = await walkLasRecords(fileOf(file, 'a.las'), () => undefined);
+      expect([walked.read, walked.past]).toEqual([10, undefined]);
+    }
+  });
+
+  it.each(formats)('are not points when their bytes do not divide into records and the header box is empty (LAS %s, format %i)', async (version, pdrf) => {
+    const u = boxed(withCount(version, pdrf, 10, 10), [0, 0, 0, 0, 0, 0]);
+    const length = new DataView(u.buffer).getUint16(105, true);
+    const file = followedBy(u, new Uint8Array(2 * length + 7).map((_, i) => ((i * 37) % 250) + 1));
+    for (const metadata of await reads(file)) expect(metadata?.truncation).toBeUndefined();
+  });
+
+  it.each(formats)('are not points when the stored coordinates of a declared point are 0 (LAS %s, format %i)', async (version, pdrf) => {
+    for (const zeroAt of [0, 9]) {
+      const u = withCount(version, pdrf, 10, 10);
+      const v = new DataView(u.buffer);
+      const length = v.getUint16(105, true);
+      const at = v.getUint32(96, true) + zeroAt * length;
+      u.fill(0, at, at + 12);
+      for (const records of [1, 2, 7]) {
+        const file = followedBy(u, new Uint8Array(records * length).map((_, i) => ((i * 37) % 250) + 1));
+        for (const metadata of await reads(file)) expect(metadata?.truncation).toBeUndefined();
+        expect((await openSlicedLas(new ArrayBufferRangeSource(bufferOf(file)))).truncation).toBeUndefined();
+      }
+    }
+  });
+
+  it.each(formats)('are points the count left out when the header box holds them or does not hold the declared points (LAS %s, format %i)', async (version, pdrf) => {
+    const low = { read: 5, declared: 10, lowCount: true };
+    for (const box of [boxOf(0, 10), boxOf(0, 3), [0, 0, 0, 0, 0, 0]]) {
+      const u = boxed(withCount(version, pdrf, 10, 5), box);
+      for (const metadata of await reads(u)) expect(metadata?.truncation).toEqual(low);
+      expect((await openSlicedLas(new ArrayBufferRangeSource(bufferOf(u)))).truncation).toEqual(low);
+    }
+  });
+
+  it.each(formats)('with a header box of the declared points only, are points when they lie in that box or near it (LAS %s, format %i)', async (version, pdrf) => {
+    const low = { read: 5, declared: 10, lowCount: true };
+    const u = boxed(withCount(version, pdrf, 10, 5), boxOf(0, 5));
+    // The line goes on past the box, as the later points of a survey do.
+    for (const metadata of await reads(u)) expect(metadata?.truncation).toEqual(low);
+    expect((await openSlicedLas(new ArrayBufferRangeSource(bufferOf(u)))).truncation).toEqual(low);
+    // A write that stopped inside a record leaves part of one at the end.
+    for (const part of [1, 7, 13]) {
+      const cut = followedBy(u, new Uint8Array(part).fill(9));
+      for (const metadata of await reads(cut)) expect(metadata?.truncation).toEqual(low);
+      expect((await openSlicedLas(new ArrayBufferRangeSource(bufferOf(cut)))).truncation).toEqual(low);
+      expect((await walkLasRecords(fileOf(cut, 'a.las'), () => undefined)).past?.truncation).toEqual(low);
+    }
+    // The same five places again, as a later pass over the same ground gives.
+    const from = new DataView(u.buffer).getUint32(96, true);
+    const half = (u.length - from) / 2;
+    u.copyWithin(from + half, from, from + half);
+    for (const metadata of await reads(u)) expect(metadata?.truncation).toEqual(low);
+  });
+
+  it.each(formats)('with a header box of the declared points only, are points when a long line goes on from it, and not when they start far from it (LAS %s, format %i)', async (version, pdrf) => {
+    const u = boxed(withCount(version, pdrf, 200, 5), boxOf(0, 5));
+    for (const metadata of await reads(u)) expect(metadata?.truncation).toEqual({ read: 5, declared: 200, lowCount: true });
+    const far = boxed(withCount(version, pdrf, 200, 5), boxOf(0, 5));
+    const from = new DataView(far.buffer).getUint32(96, true);
+    const length = (far.length - from) / 200;
+    far.copyWithin(from + 5 * length, from + 150 * length, from + 151 * length);
+    for (const metadata of await reads(far)) expect(metadata?.truncation).toBeUndefined();
+    for (const metadata of await reads(followedBy(far, new Uint8Array(7).fill(9)))) expect(metadata?.truncation).toBeUndefined();
+  });
+});
+
 describe('extended records after the points', () => {
   const evlrs = [{ userId: 'me', recordId: 1, description: 'note', data: new Uint8Array(200).fill(65) }];
   const las14 = (declared: number): Uint8Array => {
@@ -103,13 +203,38 @@ describe('extended records after the points', () => {
     expect(warnings(c)).toBe('');
   });
 
-  it('do not cut points off when their stated start is wrong', async () => {
+  it('do not hide points that were written over them', async () => {
     const u = las14(10);
     const v = new DataView(u.buffer);
-    v.setBigUint64(EVLR_START, BigInt(v.getUint32(96, true) + 3 * v.getUint16(105, true)), true);
-    const c = await loadLas(bufferOf(u), 'las');
-    expect(c.pointCount).toBe(10);
-    expect(c.metadata?.truncation).toBeUndefined();
+    const from = v.getUint32(96, true);
+    const length = v.getUint16(105, true);
+    const end = from + 10 * length;
+    expect(Number(v.getBigUint64(EVLR_START, true))).toBe(end);
+    const grown = new Uint8Array(end + 20 * length);
+    grown.set(u.subarray(0, end));
+    for (let i = 0; i < 20; i++) grown.set(u.subarray(from + (i % 10) * length, from + (i % 10 + 1) * length), end + i * length);
+    for (const c of [await loadLas(bufferOf(grown), 'las'), await loadLasFromFile(fileOf(grown, 'a.las'))]) {
+      expect(c.pointCount).toBe(10);
+      expect(c.metadata?.truncation).toEqual({ read: 10, declared: 30, lowCount: true });
+      expect(warnings(c)).toContain('The LAS header declares 10 points, but the file holds 30.');
+    }
+    expect((await openSlicedLas(new ArrayBufferRangeSource(bufferOf(grown)))).headerWarning).toContain('the file holds 30');
+    const walked = await walkLasRecords(fileOf(grown, 'a.las'), () => undefined);
+    expect(walked.past?.truncation).toEqual({ read: 10, declared: 30, lowCount: true });
+  });
+
+  it('do not cut points off when their stated start is wrong', async () => {
+    for (const gpsTime of [undefined, 0]) {
+      const u = las14(10);
+      const v = new DataView(u.buffer);
+      const [from, length] = [v.getUint32(96, true), v.getUint16(105, true)];
+      // GPS time 0 reads as a record of no length.
+      if (gpsTime !== undefined) for (let i = 0; i < 10; i++) v.setFloat64(from + i * length + 22, gpsTime, true);
+      v.setBigUint64(EVLR_START, BigInt(from + 3 * length), true);
+      const c = await loadLas(bufferOf(u), 'las');
+      expect(c.pointCount).toBe(10);
+      expect(c.metadata?.truncation).toBeUndefined();
+    }
   });
 });
 

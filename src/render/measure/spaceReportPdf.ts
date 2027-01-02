@@ -155,8 +155,10 @@ async function buildSpaceReportPdfStyled(
   /** Lowest baseline the body may use: clear of the footer rule above the stamp. */
   const STAMP_TOP = fy0 + (kit ? 44 : 24);
   // Light and Dark let the body use the page and move the stamp to the next
-  // page when they would meet; Classic keeps the stamp's room on every page.
-  const BODY_FLOOR = kit ? M + 12 : STAMP_TOP;
+  // page when they would meet. Classic keeps the stamp's room on every page,
+  // unless that leaves less than the plan, the tallest block, needs.
+  const stampApart = kit !== null || PH - M - STAMP_TOP < 200;
+  const BODY_FLOOR = stampApart ? M + 12 : STAMP_TOP;
 
   let y = PH - M;
 
@@ -285,16 +287,26 @@ async function buildSpaceReportPdfStyled(
   // M + 74 ran the stamp's tail into the bold note once the Evidence line
   // joined it), and long lines wrap with a hanging indent instead of leaving
   // the sheet. The bold note keeps its bottom-margin slot (last line at
-  // M - 4), wrapping upward from there.
-  if (kit && y < STAMP_TOP) {
+  // M - 4), wrapping upward from there. A block longer than the page goes on
+  // to the next one, clear of the note's slot on each.
+  const head = (title: string | null): void => {
+    if (title) text(title, M, fy0 + 20, 11, bold, INK);
+    page.drawLine({ start: { x: M, y: fy0 + 12 }, end: { x: PW - M, y: fy0 + 12 }, thickness: kit ? 0.5 : 0.75, color: FRAME });
+  };
+  const stampPage = (): void => {
     page = doc.addPage([PW, PH]);
     fy0 = PH - M - 20;
-  }
-  if (kit) text(words.t('provenanceTitle'), M, fy0 + 20, 11, bold, INK);
-  page.drawLine({ start: { x: M, y: fy0 + 12 }, end: { x: PW - M, y: fy0 + 12 }, thickness: kit ? 0.5 : 0.75, color: FRAME });
+  };
+  const nextStampPage = (): void => {
+    stampPage();
+    head(`${words.t('provenanceTitle')}${words.t('continued')}`);
+  };
+  if (stampApart && y < STAMP_TOP) stampPage();
+  head(kit ? words.t('provenanceTitle') : null);
   let fy = fy0;
-  if (kit) drawProvenanceRows(page, rows, M, fy - 2, kit);
+  if (kit) drawProvenanceRows({ page, y: fy - 2 }, rows, M, kit, noteTop + 20, () => { nextStampPage(); return { page, y: fy0 - 2 }; });
   else for (const s of stamp) {
+    if (fy < noteTop + 16) { nextStampPage(); fy = fy0; }
     text(s.seg, s.x, fy, 7.5, font, DIM);
     fy -= 10;
   }

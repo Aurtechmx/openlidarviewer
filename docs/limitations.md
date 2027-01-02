@@ -81,11 +81,17 @@ A LAS, PTX or PTS file that ends early opens with the records it holds and reads
 compare against. A PTX is not read past the first short block it cannot recover
 from.
 
-A LAS, LAZ, PCD or PLY whose header declares fewer points than the file holds opens
-with the declared points, reads as truncated and says how many were left. In a LAZ
-of point formats 0 to 5 the count is a lower bound, and points past the declared
-count are found only when they fill another chunk. A LAS or LAZ that declares 0
-points over data is refused.
+A LAS, LAZ, binary PCD or binary PLY whose header declares fewer points than the
+file holds opens with the declared points, reads as truncated and says how many
+were left. In a LAZ of point formats 0 to 5 the count is a lower bound, and points
+past the declared count are found only when they reach into a further chunk (a
+block of points, mostly 50,000). A LAS or LAZ that declares 0 points over data is
+refused.
+
+In a LAS, points past the declared count are named when they lie in the extent the
+header states, or start within ten times its longest side and end within a thousand
+times. Points farther away are left out without a warning, as other data after the
+points is.
 
 A LAZ is refused when it:
 
@@ -982,9 +988,10 @@ are reconciled. Layers with different up axes are not analysed together.
 The up axis of a PLY or OBJ with no CRS is read from its points: from the floors,
 ceilings and flat ground they show, or from the axis along which the scan is thin.
 A wall scanned without ground has the layout of flat ground, so it can be read on
-its side. A tree, a pole or a smooth object scanned without ground, or a room
-about as high as it is wide, can stay unclear, and Y is then used. A narrow
-corridor or a closet square to the axes can be read on its side or stay unclear.
+its side. A tree, a pole or a smooth object scanned without ground, a room about
+as high as it is wide, or a small room square to the axes can stay unclear, and
+Y is then used. A narrow corridor or a closet square to the axes can be read on
+its side or stay unclear.
 Fewer than 200 points are not read. Set the axis under Coordinate system when it
 is wrong.
 

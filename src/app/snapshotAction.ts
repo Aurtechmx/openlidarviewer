@@ -37,7 +37,7 @@ export interface SnapshotActionDeps {
   /** The reference plane's provenance note while it is drawn, else null. */
   readonly referencePlaneNote: () => string | null;
   readonly onError: (message: string) => void;
-  /** The active scan's base name, so the file is named after it; absent or null falls back to the app name. */
+  /** The base name of the scan in the picture, so the file is named after it; absent or null falls back to the app name. */
   readonly baseName?: () => string | null;
   /** Says which file was written. */
   readonly toast?: (message: string) => void;

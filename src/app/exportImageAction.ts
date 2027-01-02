@@ -83,10 +83,11 @@ const MODE_LABEL: Record<string, string> = {
   contour: 'contour map',
 };
 
-/** The scan an image is named after: the streamed one its card describes, else the active scan while it is shown, else the first that is. */
-function picturedName(viewer: Viewer, activeId: string | null): string | undefined {
+/** The scan a picture taken now is named after: the streamed one its card describes, else the active scan while it is shown, else the first that is. Undefined when none is shown. */
+export function picturedScanName(viewer: Viewer, activeId: string | null): string | undefined {
   if (viewer.streamingCloud) return viewer.streamingCloud.name;
-  const id = activeId && !viewer.isCloudVisible(activeId) ? viewer.clouds().find((other) => viewer.isCloudVisible(other)) ?? activeId : activeId;
+  const shown = (id: string): boolean => viewer.isCloudVisible(id);
+  const id = activeId && !shown(activeId) ? viewer.clouds().find(shown) : activeId;
   return id ? viewer.getCloud(id)?.name : undefined;
 }
 
@@ -101,12 +102,10 @@ export function exportImageAction(mode: ExportMode, deps: ExportImageActionDeps)
   // The target this export was ASKED for. The Studio chunk loads across an
   // await and the scene adapter reads live state through closures, so nothing
   // stops the user opening another scan in the gap: the pixels would come from
-  // the new scan while the filename and class-scope stamp below describe this
-  // one. Captured here, compared when the pixels are taken.
+  // the new scan while the class-scope stamp below describes this one.
+  // Captured here, compared when the pixels are taken.
   const requestedTarget = deps.scans.activeExportTargetId();
-  const sourceName = picturedName(viewer, deps.scans.activeId);
-  const base = sourceName ? deps.baseName(sourceName) : 'openlidarviewer';
-  const run = (): Promise<void> => renderAndSave(mode, viewer, base, requestedTarget, deps, progress);
+  const run = (): Promise<void> => renderAndSave(mode, viewer, requestedTarget, deps, progress);
   if (imageExports) deps.notify?.(`Waiting to export the ${MODE_LABEL[mode] ?? mode}: it starts when the image export under way ends.`);
   const turn = imageExports ? imageExports.then(run, run) : run();
   imageExports = turn;
@@ -118,7 +117,6 @@ export function exportImageAction(mode: ExportMode, deps: ExportImageActionDeps)
 function renderAndSave(
   mode: ExportMode,
   viewer: Viewer,
-  base: string,
   requestedTarget: string | null,
   deps: ExportImageActionDeps,
   progress: ExportImageProgress,
@@ -129,17 +127,21 @@ function renderAndSave(
   // "showing N of M classes" banner; empty when nothing is hidden.
   let stamp = '';
   let checked = false;
-  // Run when the pixels are taken: the name, the banner and the check that
-  // places the image on a map describe the scan and the filter read before.
+  let base = 'openlidarviewer';
+  // Run when the pixels are taken, while the layers are the ones in the
+  // picture. A mode leaves out a scan without its channel, and a layer can be
+  // hidden while the export waits, so the file name is read here. The banner
+  // and the check that places the image on a map describe the scan and the
+  // filter read before.
   const check = (): void => {
     checked = true;
     // The scan moved while the Studio loaded or rendered. The bytes in hand
-    // describe whatever is on screen now; the name and stamp describe what was
-    // asked for. There is no honest file to write from that pair.
-    if (!sameExportTarget(requestedTarget, deps.scans.activeExportTargetId())) {
-      throw new Error(EXPORT_SCAN_CHANGED_REFUSAL);
-    }
+    // describe whatever is on screen now; the stamp describes what was asked
+    // for. There is no honest file to write from that pair.
+    if (!sameExportTarget(requestedTarget, deps.scans.activeExportTargetId())) throw new Error(EXPORT_SCAN_CHANGED_REFUSAL);
     if (deps.currentClassScopeStamp() !== stamp) throw new Error(CLASS_FILTER_CHANGED);
+    const name = picturedScanName(viewer, deps.scans.activeId);
+    if (name) base = deps.baseName(name);
   };
   const render = () => viewer.exportImage(mode, {}, (stamp = deps.currentClassScopeStamp()), check);
   return (deps.withoutReferencePlane ? deps.withoutReferencePlane(render) : render())

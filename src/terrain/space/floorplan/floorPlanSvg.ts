@@ -180,30 +180,56 @@ export function escapeXml(s: string): string {
     .replaceAll(/'/g, '&#39;');
 }
 
-/** Greedy word-wrap (the footer has no DOM to measure text with). */
+/** A character one em wide: Chinese, Japanese, Korean and full-width ones, and emoji. */
+const WIDE = /[\u1100-\u115F\u2E80-\uA4CF\uA960-\uA97F\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE6F\uFF01-\uFF60\uFFE0-\uFFE6\u{1F200}-\u{1FAFF}\u{20000}-\u{3FFFD}\p{Emoji_Presentation}]/u;
+
+/** Width of an average character at the footer's size, in px. */
+const FOOTER_CHAR_PX = 5.2;
+
+/**
+ * Greedy word-wrap (the footer has no DOM to measure text with). A line of wide
+ * characters or capitals ends before `maxChars`, where its estimated width does.
+ */
 function wrapText(s: string, maxChars: number): string[] {
+  const room = maxChars * FOOTER_CHAR_PX;
   // A no-break space groups the digits of one figure and never breaks.
-  const words = s.split(/[^\S\u00A0]+/);
+  const words = s.normalize('NFC').split(/[^\S\u00A0]+/);
   const lines: string[] = [];
   let line = '';
   for (const w of words) {
     const cand = line ? `${line} ${w}` : w;
-    if (cand.length > maxChars && line) {
-      lines.push(line);
-      line = w;
-    } else {
+    if (cand.length <= maxChars && estimatedWidth(cand, 10) <= room) {
       line = cand;
+      continue;
+    }
+    if (line) lines.push(line);
+    line = '';
+    // A word wider than the line, such as a long file name, breaks where the line ends.
+    let width = 0;
+    for (const ch of w) {
+      const wide = estimatedWidth(ch, 10);
+      if (line && (line.length + ch.length > maxChars || width + wide > room)) {
+        lines.push(line);
+        line = '';
+        width = 0;
+      }
+      line += ch;
+      width += wide;
     }
   }
   if (line) lines.push(line);
   return lines;
 }
 
-/** Roughly how wide `s` is in a Helvetica-like face, in px: no metrics exist here. */
+/**
+ * Roughly how wide `s` is in a Helvetica-like face, in px: no metrics exist
+ * here. A letter stored as a base and its marks is drawn as one, so it counts once.
+ */
 export function estimatedWidth(s: string, fontPx: number): number {
   let em = 0;
-  for (const ch of s) {
-    if (/[ijlI.,:;'|!()\[\]/ \u00A0ftr-]/.test(ch)) em += 0.3;
+  for (const ch of s.normalize('NFC')) {
+    if (WIDE.test(ch)) em += 1;
+    else if (/[ijlI.,:;'|!()\[\]/ \u00A0ftr-]/.test(ch)) em += 0.3;
     else if (/[mwMW%]/.test(ch)) em += 0.85;
     else if (/[A-ZÀ-Þ]/.test(ch)) em += 0.7;
     else em += 0.555;
@@ -484,8 +510,8 @@ function floorPlanSvgDrawn(model: FloorPlanModel, opts: FloorPlanSvgOptions): st
   }
 
   // Footer: dims + scale bar + frame note + (wrapped) reasons. Wrap width is
-  // sized for ~5.2 px/char at the footer font over the sheet's inner width.
-  const wrapChars = Math.max(40, Math.floor((W - 2 * pad) / 5.2));
+  // sized for an average character over the sheet's inner width.
+  const wrapChars = Math.max(40, Math.floor((W - 2 * pad) / FOOTER_CHAR_PX));
   const reasonLines = footerReasons.flatMap((r) => wrapText(r.text, wrapChars));
   // The rooms' own total stands for the area: the scanned floor also counts terraces and stairs outside.
   const roomsTotal = fitted && model.rooms.length > 0 ? model.rooms.reduce((sum, room) => sum + room.areaM2, 0) : null;
@@ -847,7 +873,7 @@ function floorPlanSvgDrawn(model: FloorPlanModel, opts: FloorPlanSvgOptions): st
     const tbY = totalH - tbH - 8;
     const rawTitle = (opts.title ?? words.t('defaultTitle')).trim() || words.t('defaultTitle');
     // The end of a name says what was measured ("-clip", "-level-2"), so a long one is cut in the middle.
-    const chars = [...rawTitle];
+    const chars = [...rawTitle.normalize('NFC')];
     const tbTitle = chars.length > 34 ? `${chars.slice(0, 19).join('')}…${chars.slice(-14).join('')}` : rawTitle;
     // 1 m = 96/0.0254 CSS px at 1:1 ⇒ nominal ratio = 3779.5 / (px per m).
     const ratio = scale > 0 ? Math.max(5, Math.round(3779.5 / scale / 5) * 5) : 0;

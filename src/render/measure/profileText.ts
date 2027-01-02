@@ -3,7 +3,7 @@
  * real metrics and WinAnsi-safe first, as the Classic faces need.
  */
 import type { PDFFont } from 'pdf-lib';
-import { winAnsiSafe } from '../../winAnsiText';
+import { winAnsiSafe, wrapToWidth } from '../../winAnsiText';
 import { noteFit } from '../../export/sheetKit/primitives';
 
 /** Greedy word wrap against the font's real metrics. WinAnsi-safe first. */
@@ -14,11 +14,14 @@ export function wrapText(s: string, font: PDFFont, size: number, maxW: number): 
   let line = '';
   for (const w of words) {
     const next = line === '' ? w : `${line} ${w}`;
-    if (line === '' || font.widthOfTextAtSize(next, size) <= maxW) {
+    if (font.widthOfTextAtSize(next, size) <= maxW) {
       line = next;
     } else {
-      out.push(line);
-      line = w;
+      if (line !== '') out.push(line);
+      // A word wider than the line, such as a CRS name joined by underscores, breaks where the line ends.
+      const parts = wrapToWidth(w, (t) => font.widthOfTextAtSize(t, size), maxW);
+      out.push(...parts.slice(0, -1));
+      line = parts.at(-1) ?? '';
     }
   }
   if (line !== '') out.push(line);

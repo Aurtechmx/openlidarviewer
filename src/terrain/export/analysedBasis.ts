@@ -160,8 +160,9 @@ export function readScansOf(
   }
   let total: number | null = 0;
   for (const l of layers) {
-    const n = l ? l.declaredPointCount ?? l.pointCount : NaN;
-    if (!Number.isFinite(n) || n <= 0) { total = null; break; }
+    const stated = l ? fileTotalOf(l) : null;
+    const n = stated === undefined ? l!.pointCount : stated;
+    if (n == null || !Number.isFinite(n) || n <= 0) { total = null; break; }
     total += n;
   }
   if (total != null && stream) total = stream.declaredPointCount == null ? null : total + stream.declaredPointCount;
@@ -172,6 +173,20 @@ export function readScansOf(
     read += n;
   }
   return { count, declaredPointCount: total, coverage, activeRead, ...(coverage === 'partial' && read != null ? { readPointCount: read } : {}) };
+}
+
+/**
+ * The total a run on a file is set against: the count it declares, or the
+ * count it holds when its header declares fewer. Null when only the fewest
+ * points it can hold are known, undefined when the file states no count.
+ */
+export function fileTotalOf(l: {
+  readonly declaredPointCount?: number;
+  readonly metadata?: { readonly truncation?: Truncation } | null;
+}): number | null | undefined {
+  const t = truncationOf(l);
+  if (!t?.lowCount) return l.declaredPointCount;
+  return t.atLeast ? null : t.declared;
 }
 
 /** Points a layer's file holds: a truncated file's records read, else its declared total, else the count loaded. */
@@ -227,7 +242,7 @@ export function analysedBasisOf(
 ): AnalysedBasis {
   // A run over several scans is set against their combined total, never the
   // active scan's alone; a run over one other scan against that scan's.
-  const stated = scans ? scans.declaredPointCount : declaredPointCount ?? facts.pointCount;
+  const stated = scans ? scans.declaredPointCount : declaredPointCount === undefined ? facts.pointCount : declaredPointCount;
   const declared = stated != null && Number.isFinite(stated) && stated > 0 ? stated : null;
   // Scans read with the active one are stated at the weakest coverage among
   // them and the active scan. Scans read in place of the active one (it was

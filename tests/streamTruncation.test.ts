@@ -4,6 +4,7 @@
  * declared or held, and which of the two is short. The store keeps it, so a
  * store opened again says the same.
  */
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { activeScanBasisOf } from '../src/app/measurementScanHooks';
 import { exportGeoContext, generateReportPdf, type ReportExportDeps } from '../src/app/reportExport';
@@ -11,10 +12,15 @@ import { lasToLaz } from '../src/convert/lazWrite';
 import { resolveExportDigests } from '../src/export/exportDigests';
 import { buildExportHealth, buildScanStory, storyCoverageFields } from '../src/intelligence/scanStory';
 import { ArrayBufferRangeSource } from '../src/io/range/ArrayBufferRangeSource';
-import { OlvTileSource } from '../src/io/heavy/OlvTileSource';
+import { OlvTileSource, PreviewCloudSource } from '../src/io/heavy/OlvTileSource';
+import { buildPreviewSample } from '../src/io/heavy/previewSampler';
 import { buildTileStoreFromLas, buildTileStoreFromLaz, openTileStore } from '../src/io/heavy/tileStoreBuilder';
 import { loadLas } from '../src/io/loadLas';
 import { truncationOf } from '../src/io/truncation';
+import { lightProvenance, lightProvenanceLine } from '../src/export/lightProvenance';
+import { buildProfileProvenance, describeProfileProvenance } from '../src/render/measure/profileProvenance';
+import { createProfileSectionSeam } from '../src/render/measure/profileSectionSeam';
+import { buildProfileCsv } from '../src/render/measure/profileSummary';
 import { buildDatasetSummary, type MetadataInputs } from '../src/report/ReportMetadataSection';
 import { stubDownloadGlobals } from './helpers/downloadGlobalsStub';
 import { buildLas } from './helpers/rawLas';
@@ -53,6 +59,10 @@ function show(source: OlvTileSource, nodes = Infinity): void {
 }
 
 const basisOf = (key: object, streamed: boolean): string | undefined => activeScanBasisOf({ key, streamed }, 0)?.pointBasis;
+
+const geoOf = (source: OlvTileSource) => exportGeoContext({
+  getViewer: () => ({ streamingCloud: source, getCloud: () => null }), scans: { activeId: null, activeCloud: () => null }, crsCurrent: () => null,
+} as unknown as ReportExportDeps).interpretation;
 
 const CASES: readonly (readonly [string, Kind, Uint8Array])[] = [
   ['a LAS whose header declares too few points', 'las', lasOf(300, 100)],
@@ -105,9 +115,6 @@ describe('the other texts about a stream', () => {
     } as unknown as ReportExportDeps);
     return metadata!;
   };
-  const geoOf = (source: OlvTileSource) => exportGeoContext({
-    getViewer: () => ({ streamingCloud: source, getCloud: () => null }), scans: { activeId: null, activeCloud: () => null }, crsCurrent: () => null,
-  } as unknown as ReportExportDeps).interpretation;
   const row = (rows: readonly { readonly label: string; readonly value: string }[], label: string): string | undefined => rows.find((r) => r.label === label)?.value;
 
   it('the report names the points read, and a declared total only when the header declares it', async () => {
@@ -119,6 +126,15 @@ describe('the other texts about a stream', () => {
     expect(row(cutRows, 'Coverage')).toContain('Truncated: 200 of 300 points read');
     expect(row(wholeRows, 'Points')).toBe('300');
     expect(row(wholeRows, 'Coverage')).toBeUndefined();
+  });
+
+  it('the report of a preview sample names the truncated file and counts the sample as the sample', async () => {
+    const bytes = lasOf(60_000, 80_000);
+    const sample = (await buildPreviewSample(new ArrayBufferRangeSource(bytes.slice().buffer), { format: 'las', offsetToPointData: 227 }, { targetPoints: 5_000 }))!;
+    const preview = new PreviewCloudSource({ id: 'p', name: 'a.las', sample });
+    const rows = buildDatasetSummary(await reportOf(preview as unknown as OlvTileSource));
+    expect(row(rows, 'Points')).toBe(sample.pointCount.toLocaleString('en-US'));
+    expect(row(rows, 'Coverage')).toContain('Truncated: 60,000 of 80,000 points read');
   });
 
   it('the record of a product carries the note', async () => {
@@ -133,6 +149,9 @@ describe('the other texts about a stream', () => {
     const scope = (s: OlvTileSource) => row(buildExportHealth(storyCoverageFields('resident-only', null, s)).rows, 'Scan scope');
     expect(scope(low!)).toBe('Truncated file');
     expect(scope(whole!)).toBe('Full cloud');
+    // The export of its points is refused, so the item does not speak of points written.
+    expect(buildExportHealth(storyCoverageFields('resident-only', null, low!)).blockers)
+      .toEqual(['Truncated file: figures describe the points read, and no points can be exported at full resolution.']);
     // While a part of the stream is on screen, that is what it says.
     const [part] = await opened(lasOf(300, 100), 'las');
     expect(buildExportHealth(storyCoverageFields('resident-only', null, part!))).toEqual(buildExportHealth({ coverageMode: 'resident-only' }));
@@ -146,6 +165,71 @@ describe('the other texts about a stream', () => {
     expect(scope(low!)).toBe('Resident preview');
     expect(scope(cut!)).toBe('Resident preview');
     expect(scope(whole!)).toBe('Full file, clipped');
+  });
+});
+
+describe('a profile on a stream', () => {
+  const seriesOf = (source: OlvTileSource) => {
+    const seam = createProfileSectionSeam({
+      layers: () => [],
+      residentNodes: () => [{ key: '0-0-0-0', positions: new Float32Array([2, 0, 5, 4, 0, 6]), channels: null }],
+      streamingMayCombine: () => true,
+      worldUp: () => [0, 0, 1],
+      streamingCoverage: () => ({ knownNodeCount: 1, residentNodeCount: 1, hierarchyComplete: true }),
+      streamingTruncation: () => source.truncation,
+    });
+    return seam.sampleSeries([0, 0, 0], [10, 0, 0], { corridorWidth: 1 })!;
+  };
+  const recordOf = (source: OlvTileSource) => buildProfileProvenance({ ...seriesOf(source).provenanceInput!, capturedAt: '2026-01-01T00:00:00.000Z' });
+
+  it.each(CASES)('names the truncated file in the series, the CSV and the record: %s', async (_what, kind, bytes) => {
+    const cut = truncationOf(await loadLas(bytes.slice().buffer, kind, `a.${kind}`))!;
+    const said = `Truncated: ${cut.read} of ${cut.declared} points read`;
+    for (const source of await opened(bytes, kind)) {
+      const series = seriesOf(source);
+      expect(series.coverageNote).toBe(said);
+      expect(buildProfileCsv(series.samples, 'metric', 'orthometric', series.coverageNote)).toContain(`# ${said}. Profile sampled from the points read.`);
+      const record = recordOf(source);
+      expect(record.complete).toBe(false);
+      expect(record.sources[0]).toMatchObject({ streaming: true, truncation: { read: cut.read, declared: cut.declared } });
+      expect(describeProfileProvenance(record)).toMatch(/^Resident snapshot, incomplete read/);
+    }
+  });
+
+  it('says nothing of the kind for a whole file', async () => {
+    const [whole] = await opened(lasOf(300, 300), 'las');
+    expect(seriesOf(whole!)).not.toHaveProperty('coverageNote');
+    expect(recordOf(whole!).sources[0]).not.toHaveProperty('truncation');
+    expect(describeProfileProvenance(recordOf(whole!))).toMatch(/^Resident snapshot, complete read/);
+  });
+
+  it('says nothing in a profile that reads a loaded scan and no point of the stream', async () => {
+    const [low] = await opened(lasOf(300, 100), 'las');
+    const seam = createProfileSectionSeam({
+      layers: () => [{ id: 'loaded', mesh: { visible: true }, positions: new Float32Array([2, 0, 5, 4, 0, 6]), channels: null, bounds: null }],
+      residentNodes: () => [{ key: '0-0-0-0', positions: new Float32Array([3, 0, 7]), channels: null }],
+      streamingMayCombine: () => false,
+      worldUp: () => [0, 0, 1],
+      streamingCoverage: () => null,
+      streamingTruncation: () => low!.truncation,
+    });
+    const series = seam.sampleSeries([0, 0, 0], [10, 0, 0], { corridorWidth: 1 })!;
+    expect(series.provenanceInput!.sources.map((s) => s.streaming === true)).toEqual([false]);
+    expect(series).not.toHaveProperty('coverageNote');
+  });
+
+  it('the viewer hands the seam the truncation of the stream on screen', () => {
+    const viewer = readFileSync(new URL('../src/render/Viewer.ts', import.meta.url), 'utf8');
+    expect(viewer).toContain('streamingTruncation: () => this._streaming?.cloud.truncation ?? null,');
+  });
+});
+
+describe('the one-line provenance of a KML file', () => {
+  it('names the truncated file, streamed or loaded', async () => {
+    const [low] = await opened(lasOf(300, 100), 'las'), [whole] = await opened(lasOf(300, 300), 'las');
+    const line = (source: OlvTileSource): string => lightProvenanceLine(lightProvenance({ generatedAt: '2026-01-01T00:00:00.000Z', source: 'a.las', crsName: null, crs: null, digests: null, interpretation: geoOf(source) }));
+    expect(line(low!)).toContain('; data basis resident-only (Truncated: 100 of 300 points read).');
+    expect(line(whole!)).toContain('; data basis resident-only.');
   });
 });
 

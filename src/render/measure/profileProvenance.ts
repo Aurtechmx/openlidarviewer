@@ -137,9 +137,9 @@ export interface ProfileProvenanceSource {
    */
   readonly residency: boolean | null;
   /**
-   * For a static source read from a truncated file, the records read and the
-   * count the header declares. Absent for a complete read, so a record for a
-   * complete source serialises as it did before.
+   * For a source read from a truncated file, loaded or streamed, the records
+   * read and the count it is set against. Absent for a complete read, so a
+   * record for a complete source serialises as it did before.
    */
   readonly truncation?: Truncation;
 }
@@ -236,7 +236,7 @@ export interface ProfileProvenanceSourceInput {
    * refuses to turn into a claim.
    */
   readonly coverage?: StreamingCoverage | null;
-  /** A static source's truncation, or null / absent for a complete read. */
+  /** The source file's truncation, or null / absent for a complete read. */
   readonly truncation?: Truncation | null;
 }
 
@@ -326,7 +326,7 @@ export function buildProfileProvenance(input: ProfileProvenanceInput): ProfilePr
       contributed: acceptedCount > 0,
       residency:
         s.streaming === true && s.coverage != null ? streamingIsComplete(s.coverage) : null,
-      ...(s.streaming !== true && s.truncation && (s.truncation.read < s.truncation.declared || s.truncation.headerCut)
+      ...(s.truncation && (s.truncation.read < s.truncation.declared || s.truncation.headerCut)
         ? { truncation: { read: s.truncation.read, declared: s.truncation.declared, ...(s.truncation.headerCut ? { headerCut: true } : {}), ...(s.truncation.atLeast ? { atLeast: true } : {}) } }
         : {}),
     };
@@ -584,7 +584,7 @@ function resolveCompleteness(
   contributing: readonly ProfileProvenanceSource[],
 ): boolean | null {
   if (scope === 'empty') return null;
-  // A truncated static source is a partial read, whatever the stream did.
+  // A truncated file is a partial read, loaded or streamed.
   if (contributing.some((s) => s.truncation != null)) return false;
   const streaming = contributing.filter((s) => s.streaming);
   if (streaming.length === 0) return true;

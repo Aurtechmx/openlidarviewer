@@ -460,81 +460,84 @@ export async function runStudioExport(
   // The capture carries the size of the pixels that actually got rendered —
   // the re-render's planned size, or null for a canvas-sized snapshot — and
   // the result reports it verbatim.
-  const capture = await withColorMode(
-    context.adapter,
-    colorMode,
-    async (): Promise<{ blob: Blob; size: { width: number; height: number } | null }> => {
-      if (wantsExplicitSize && context.adapter.renderFigure) {
-        // The re-render has two distinct failure shapes and both must
-        // degrade to the snapshot rather than sink the export:
-        //   • null return — the size request was unplannable (the framing
-        //     planner refused it); the adapter knew before touching the GPU.
-        //   • rejection — a REAL device failure mid-render (lost context,
-        //     canvas encode that yields no blob). The adapter never converts
-        //     these into null, so they surface here as a throw.
-        // Either way the user asked for an image and an image exists on
-        // screen, so a capture-quality problem must never become an error
-        // toast — the same best-effort contract the provenance embedding
-        // follows. The rejection is logged (not swallowed silently) because
-        // a device failure is diagnostic gold, and the result dimensions
-        // below report the snapshot's real size, not the request we failed
-        // to honour.
-        try {
-          const figure = await context.adapter.renderFigure({
-            widthPx: typeof options.width === 'number' ? options.width : undefined,
-            heightPx: typeof options.height === 'number' ? options.height : undefined,
-          });
-          if (figure) {
-            return {
-              blob: figure.blob,
-              size: { width: figure.widthPx, height: figure.heightPx },
-            };
-          }
-        } catch (err) {
-          console.warn('[export] Figure re-render failed; falling back to the live snapshot.', err);
+  const takePicture = async (): Promise<{ blob: Blob; size: { width: number; height: number } | null }> => {
+    if (wantsExplicitSize && context.adapter.renderFigure) {
+      // The re-render has two distinct failure shapes and both must
+      // degrade to the snapshot rather than sink the export:
+      //   • null return — the size request was unplannable (the framing
+      //     planner refused it); the adapter knew before touching the GPU.
+      //   • rejection — a REAL device failure mid-render (lost context,
+      //     canvas encode that yields no blob). The adapter never converts
+      //     these into null, so they surface here as a throw.
+      // Either way the user asked for an image and an image exists on
+      // screen, so a capture-quality problem must never become an error
+      // toast — the same best-effort contract the provenance embedding
+      // follows. The rejection is logged (not swallowed silently) because
+      // a device failure is diagnostic gold, and the result dimensions
+      // below report the snapshot's real size, not the request we failed
+      // to honour.
+      try {
+        const figure = await context.adapter.renderFigure({
+          widthPx: typeof options.width === 'number' ? options.width : undefined,
+          heightPx: typeof options.height === 'number' ? options.height : undefined,
+        });
+        if (figure) {
+          return {
+            blob: figure.blob,
+            size: { width: figure.widthPx, height: figure.heightPx },
+          };
         }
+      } catch (err) {
+        console.warn('[export] Figure re-render failed; falling back to the live snapshot.', err);
       }
-      const snapshot = await context.adapter.snapshot({
-        measurements: includeMeasurements,
-        annotations: includeAnnotations,
-        // Inspect tool + LiveProbe both bake by default — if the user is
-        // looking at point data when they click Export, that data ships in
-        // the PNG. The contract is "whatever's on screen ships in the
-        // export"; this is the implementation.
-        inspector: true,
-        probe: true,
-        // A quantitative export needs its labelled min/max colorbar so exported
-        // colours map back to values. Requested unconditionally because the Viewer self-gates
-        // on the FORCED colour mode at capture time (withColorMode has
-        // already applied `colorMode` by now) — height-map / intensity /
-        // depth exports gain the legend; rgb / classification stay untouched.
-        colorbar: true,
-      });
-      return { blob: snapshot, size: null };
-    },
-  );
-  const blob = capture.blob;
-  context.onCapture?.();
-  // Provenance belongs to the moment the PIXELS were taken. Camera, clip and
-  // CRS were read after the compositing awaits below, so a view change or a
-  // scan swap while the report and banner were drawn stamped this image with
-  // another view's camera and another scan's CRS.
-  const view = context.adapter.figureViewContext?.() ?? null;
-  const crs = context.adapter.crsLabel();
-  const credits = context.adapter.sourceCredits?.() ?? [];
-  const sourceInterpretation = context.adapter.sourceInterpretation?.() ?? null;
-  const provenanceSource = context.adapter.provenanceSource?.() ?? null;
-  // The colour mode this export FORCED is the chunk's own gate (see
-  // buildFigureProvenance), the facts are passed whenever the adapter
-  // has them, and a figure not captured in classification colour simply
-  // never carries the chunk.
-  const classification = context.adapter.classificationProvenance?.() ?? null;
-
+    }
+    const snapshot = await context.adapter.snapshot({
+      measurements: includeMeasurements,
+      annotations: includeAnnotations,
+      // Inspect tool + LiveProbe both bake by default — if the user is
+      // looking at point data when they click Export, that data ships in
+      // the PNG. The contract is "whatever's on screen ships in the
+      // export"; this is the implementation.
+      inspector: true,
+      probe: true,
+      // A quantitative export needs its labelled min/max colorbar so exported
+      // colours map back to values. Requested unconditionally because the Viewer self-gates
+      // on the FORCED colour mode at capture time (withColorMode has
+      // already applied `colorMode` by now) — height-map / intensity /
+      // depth exports gain the legend; rgb / classification stay untouched.
+      colorbar: true,
+    });
+    return { blob: snapshot, size: null };
+  };
   // Class-filter scope stamp threaded from the call site (Viewer → main.ts).
   // Empty when no class is hidden, so the banner + card row are no-ops and the
   // export stays byte-identical to the pre-feature image.
   const classScopeStamp = context.classScopeStamp ?? '';
-  const report = buildScanReport(reportTitle, context.adapter, extraReportRows, classScopeStamp, colorMode);
+  // Provenance belongs to the moment the PIXELS were taken. Camera, clip and
+  // CRS were read after the compositing awaits below, so a view change or a
+  // scan swap while the report and banner were drawn stamped this image with
+  // another view's camera and another scan's CRS. They are read before a layer
+  // without this channel is shown again: it is not in the picture, so the card
+  // must not count or credit it.
+  const readFacts = () => ({
+    view: context.adapter.figureViewContext?.() ?? null,
+    crs: context.adapter.crsLabel(),
+    credits: context.adapter.sourceCredits?.() ?? [],
+    sourceInterpretation: context.adapter.sourceInterpretation?.() ?? null,
+    provenanceSource: context.adapter.provenanceSource?.() ?? null,
+    // The colour mode this export FORCED is the chunk's own gate (see
+    // buildFigureProvenance), the facts are passed whenever the adapter
+    // has them, and a figure not captured in classification colour simply
+    // never carries the chunk.
+    classification: context.adapter.classificationProvenance?.() ?? null,
+    report: buildScanReport(reportTitle, context.adapter, extraReportRows, classScopeStamp, colorMode),
+  });
+  const capture = await withColorMode(context.adapter, colorMode, async () => {
+    const picture = await takePicture();
+    context.onCapture?.();
+    return { ...picture, ...readFacts() };
+  });
+  const { blob, view, crs, credits, sourceInterpretation, provenanceSource, classification, report } = capture;
   // Bottom-left: the colour bar and its notes hold the right edge, and a card
   // as tall as this one covered the notes on any image shorter than ~1000 px.
   // Studio captures draw no scale bar, so the bottom-left is free.

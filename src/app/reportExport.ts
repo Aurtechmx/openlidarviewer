@@ -386,9 +386,9 @@ export function exportGeoContext(deps: ReportExportDeps): GeoExportContext {
   return { origin: [0, 0, 0], crsName: undefined, name: null };
 }
 
-/** What the report says of a file that was not read whole. A header that declares too few points does not declare the points the file holds, and a file cut inside a block header declares no total. */
-function truncationRows(t: Truncation | null | undefined): Pick<MetadataInputs, 'coverageNote' | 'declaredPointCount'> {
-  return t ? { coverageNote: truncationText(t), ...(t.lowCount || truncationCountUnknown(t) ? {} : { declaredPointCount: t.declared }) } : {};
+/** What the report says of a file that was not read whole. A header that declares too few points does not declare the points the file holds, and a file cut inside a block header declares no total. `stated` is the count beside it when that is a preview sample's, not the points read. */
+function truncationRows(t: Truncation | null | undefined, stated?: number | null): Pick<MetadataInputs, 'coverageNote' | 'declaredPointCount'> {
+  return t ? { coverageNote: truncationText(t), ...(t.lowCount || truncationCountUnknown(t) || (stated != null && stated !== t.read) ? {} : { declaredPointCount: t.declared }) } : {};
 }
 
 /**
@@ -536,7 +536,7 @@ export async function generateReportPdf(
         nodes: nodeCounts.resident,
         totalNodes: nodeCounts.known,
       },
-      ...truncationRows(streamingCloud.truncation),
+      ...truncationRows(streamingCloud.truncation, streamingCloud.sourcePointCount),
       ...(elevationRange ? { elevationRange } : {}),
       ...crsRows,
       // Class-filter honesty — when a filter narrows the live view, disclose

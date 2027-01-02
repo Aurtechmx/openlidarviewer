@@ -69,7 +69,8 @@ import {
 import type { StreamingSource } from '../render/streaming/StreamingSource';
 import { LocalOocIndexerClient } from '../io/heavy/worker/localOocIndexerWorkerClient';
 import type { LocalOocPhase } from '../io/heavy/localOocBuild';
-import { readLazChunkTable } from '../io/heavy/lazChunkTable';
+import { lazRecordsPastCount, MAX_HEAD_BYTES, readLazChunkTable } from '../io/heavy/lazChunkTable';
+import { parseLasHeader } from '../io/lasHeader';
 import { assertStoredPointCount } from '../io/copc/copcChunkDecompress';
 import { assertLastChunkHoldsPoints, getLazPerf } from '../io/lazDecode';
 import { sweepAbandonedOocStores, sweepPromotedOrphans } from '../io/heavy/opfsStoreJanitor';
@@ -491,6 +492,11 @@ export async function executeHeavyLasBuild(
   if (facts.format === 'laz') {
     const table = await readLazChunkTable(openRange(file), signal, facts.offsetToPointData);
     if (!table.supported) {
+      // A count of 0 over chunks that hold points gets the message of a file read whole.
+      if (facts.declaredPointCount === 0) {
+        const head = await openRange(file).readRange(0, Math.min(facts.fileBytes, facts.offsetToPointData, MAX_HEAD_BYTES), signal);
+        await lazRecordsPastCount(parseLasHeader(head), head, openRange(file), signal);
+      }
       return {
         status: 'refused',
         heavy: true,

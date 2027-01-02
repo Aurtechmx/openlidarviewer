@@ -22,6 +22,8 @@
  * and the "worker" runs the real build in process. The one addition is a
  * DEFERRED runIndex, so a test can observe the scene while the build is pending.
  */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, it, expect, type Mock } from 'vitest';
 import { ArrayBufferRangeSource } from '../src/io/range/ArrayBufferRangeSource';
 import type { RangeSource, RangeSourceKind } from '../src/io/range/RangeSource';
@@ -31,6 +33,8 @@ import { buildLocalOocStore } from '../src/io/heavy/localOocBuild';
 import { OlvTileSource, PreviewCloudSource } from '../src/io/heavy/OlvTileSource';
 import { datasetIdentity, sameDataset } from '../src/geo/CrsService';
 import { buildPreviewSample } from '../src/io/heavy/previewSampler';
+import { buildTileStoreFromLas, buildTileStoreFromLaz } from '../src/io/heavy/tileStoreBuilder';
+import { memorySpill } from './support/tileStoreFile';
 import {
   openLocalHeavyLas,
   type HeavyLasBridgeEnv,
@@ -452,6 +456,33 @@ describe('buildPreviewSample — stratified, bounded, honest', () => {
     const pointReads = range.reads.filter((r) => r.offset >= 375);
     const spread = Math.max(...pointReads.map((r) => r.offset)) - Math.min(...pointReads.map((r) => r.offset));
     expect(spread).toBeGreaterThan(buffer.byteLength / 2);
+  });
+
+  it('states the same truncation as the finished index, for a count too low and a file cut short', async () => {
+    const counted = (buffer: ArrayBuffer, count: number): ArrayBuffer => {
+      const out = buffer.slice(0);
+      new DataView(out).setBigUint64(247, BigInt(count), true);
+      return out;
+    };
+    const laz = readFileSync(resolve(__dirname, 'fixtures', 'multichunk.laz'));
+    const lazBuffer = laz.buffer.slice(laz.byteOffset, laz.byteOffset + laz.byteLength) as ArrayBuffer;
+    const las = lasBytes(90_000);
+    for (const [kind, buffer, truncation] of [
+      ['las', las, null],
+      ['las', counted(las, 60_000), { read: 60_000, declared: 90_000, lowCount: true }],
+      ['las', counted(las, 100_000), { read: 90_000, declared: 100_000 }],
+      ['laz', lazBuffer, null],
+      ['laz', counted(lazBuffer, 70_000), { read: 70_000, declared: 120_000, lowCount: true }],
+    ] as const) {
+      const facts = { format: kind, offsetToPointData: new DataView(buffer).getUint32(96, true) };
+      const sample = (await buildPreviewSample(new ArrayBufferRangeSource(buffer), facts, { targetPoints: 5_000 }))!;
+      const preview = new PreviewCloudSource({ id: 'p', name: `a.${kind}`, sample });
+      const spill = memorySpill();
+      const built = await (kind === 'las' ? buildTileStoreFromLas : buildTileStoreFromLaz)(new ArrayBufferRangeSource(buffer), spill);
+      const index = new OlvTileSource({ id: 'i', name: `a.${kind}`, store: built.reader, tiles: built.tiles });
+      expect(index.truncation).toEqual(truncation);
+      expect(preview.truncation ?? null).toEqual(truncation);
+    }
   });
 
   it('returns null for a file too small to be worth a preview', async () => {

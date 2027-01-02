@@ -550,6 +550,8 @@ export class PreviewCloudSource implements StreamingSource {
   /** See {@link OlvTileSourceOptions.intensityNormalised}. */
   readonly intensityNormalised: boolean;
   readonly intensityInSourceField: boolean;
+  /** The file's truncation, as the finished index states it; null when the file is read whole. */
+  readonly truncation: Truncation | null;
 
   private readonly _sample: PreviewSample;
   /** The step the file states about its source's coordinates; its own are scaled integers. */
@@ -563,6 +565,7 @@ export class PreviewCloudSource implements StreamingSource {
     this.id = options.id;
     this.name = options.name;
     this._sample = options.sample;
+    this.truncation = options.sample.truncation ?? null;
     const { origin, localMin: lo, localMax: hi } = options.sample;
     this._crs = options.crs ? withMercatorScale(options.crs, lo[1] + origin[1], hi[1] + origin[1]) : null;
     this.sourceFloat32 = statedFloat32Step(options.statedSteps ?? [], options.crs, largestInBox(lo, hi, origin));

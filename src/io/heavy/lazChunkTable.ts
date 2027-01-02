@@ -404,7 +404,7 @@ export async function lazRecordsPastCount(header: LazCountHeader, head: ArrayBuf
     if (start + bytes > table) return null;
     if (bytes >= least) {
       const points = countDeltas ? countDeltas[i] : vlr.chunkSize;
-      if (points > MAX_CHUNK_POINTS) return null;
+      if (countDeltas && points > MAX_CHUNK_POINTS) return null;
       held += points;
       last = { at: start, bytes };
     }
@@ -512,14 +512,11 @@ export async function readLazChunkTable(
   if (numChunks > MAX_CHUNKS) {
     return unsupported(`table declares ${numChunks} chunks: over the sanity cap`);
   }
-  if (!variable) {
-    const expected = Math.ceil(header.pointCount / vlr.chunkSize);
-    if (numChunks !== expected) {
-      return unsupported(
-        `table declares ${numChunks} chunks; ${expected} follow from the header count`,
-      );
-    }
-  }
+  // A header whose count is too low leaves chunks over. The first ones hold the
+  // declared points, and lazRecordsPastCount states what the others hold.
+  const needed = Math.ceil(header.pointCount / vlr.chunkSize);
+  const mismatch = `table declares ${numChunks} chunks; ${needed} follow from the header count`;
+  if (needed === 0 || numChunks < needed) return unsupported(mismatch);
 
   // Table body: the arithmetic-coded delta streams. Each value costs a
   // bounded handful of bytes; 12 per chunk plus slack is a safe over-read.
@@ -536,14 +533,15 @@ export async function readLazChunkTable(
   let firstPointIndex = 0;
   for (let i = 0; i < numChunks; i++) {
     const end = start + startDeltas[i];
-    let pointCount: number;
-    if (countDeltas) {
-      pointCount = countDeltas[i];
-    } else if (i < numChunks - 1) {
-      pointCount = vlr.chunkSize;
-    } else {
-      pointCount = header.pointCount - vlr.chunkSize * (numChunks - 1);
+    const left = header.pointCount - firstPointIndex;
+    // lazRecordsPastCount gives no total for a count this high.
+    if (countDeltas && countDeltas[i] > MAX_CHUNK_POINTS) return unsupported(`chunk ${i} has an impossible point count`);
+    if (left === 0) {
+      if (startDeltas[i] <= 0 || end > tableOffset) return unsupported(variable ? `chunk ${i} does not end before the chunk table` : mismatch);
+      start = end;
+      continue;
     }
+    const pointCount = Math.min(countDeltas ? countDeltas[i] : vlr.chunkSize, left);
     if (startDeltas[i] <= 0) {
       return unsupported(`chunk ${i} has a non-positive byte length`);
     }
@@ -600,7 +598,7 @@ export async function readLazChunkTable(
     firstPointIndex += pointCount;
   }
   if (start !== tableOffset) {
-    return unsupported('the last chunk does not end at the chunk table');
+    return unsupported(!variable && chunks.length < numChunks ? mismatch : 'the last chunk does not end at the chunk table');
   }
   if (firstPointIndex !== header.pointCount) {
     return unsupported(

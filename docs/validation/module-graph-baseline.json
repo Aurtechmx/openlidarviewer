@@ -525,11 +525,11 @@
         "importers": 36
       },
       {
-        "file": "src/io/sourceFiles.ts",
-        "importers": 32
+        "file": "src/io/truncation.ts",
+        "importers": 33
       },
       {
-        "file": "src/io/truncation.ts",
+        "file": "src/io/sourceFiles.ts",
         "importers": 32
       },
       {

@@ -4,7 +4,8 @@
  * A scan name can be longer than the page is wide, and the end of it says
  * which part was measured: "-clip" for a clip box, "-level-2" for one level.
  * Every printed title keeps all of it on the page, and the title block of the
- * plan sheet, which has one line, keeps the end.
+ * plan sheet, which has one line, keeps the end. A name in Chinese, Japanese or
+ * Korean is as wide as twice as many Latin letters.
  */
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -118,5 +119,56 @@ describe('the title block of the plan sheet', () => {
     expect(text.endsWith('NORTHWEST-clip')).toBe(true);
     expect(estimatedWidth(text, 11)).toBeGreaterThan(216);
     expect(attrs).toContain('textLength="216"');
+  });
+});
+
+describe('a scan name in wide characters on the plan sheet', () => {
+  const CHINESE = '博物馆北翼一层大厅移动测绘最终成果重投影裁剪二层平面';
+  const svg = (name: string, combinedWith?: string[]): string => floorPlanSvg(plan, {
+    title: name, dateText: '2026-06-05', ...(combinedWith ? { basis: { basename: name, combinedWith } } : {}),
+  } as Parameters<typeof floorPlanSvg>[1]);
+
+  it.each([
+    ['Chinese', CHINESE],
+    ['Japanese kana', 'ミュージアムノースウイング'],
+    ['full-width letters', 'ＮＯＲＴＨ　ＷＩＮＧ'],
+    ['Korean', '박물관북쪽별관일층'],
+    ['Korean in parts, as some file systems store it', '박물관북쪽별관일층'.normalize('NFD')],
+    ['characters outside the first plane', '𠮷𠮷𠮷'],
+    ['emoji', '🏠🏔🚁'],
+  ])('counts one em for each character: %s', (_, name) => {
+    expect(estimatedWidth(name, 10)).toBeCloseTo([...name.normalize('NFC')].length * 10, 6);
+  });
+
+  it('leaves the estimate of other names as it was', () => {
+    expect(estimatedWidth('Room 12', 10)).toBeCloseTo((0.7 + 2 * 0.555 + 0.85 + 0.3 + 2 * 0.555) * 10, 6);
+    expect(estimatedWidth('Línea'.normalize('NFD'), 10)).toBeCloseTo(estimatedWidth('Línea', 10), 6);
+  });
+
+  it('is held inside the title block and the sheet', () => {
+    expect([...CHINESE].length).toBe(26);
+    expect(/class="title-block">.*?<text ([^>]*)>/.exec(svg(CHINESE))![1]).toContain('textLength="216"');
+    expect(/<text ([^>]*font-size="18"[^>]*)>/.exec(svg(CHINESE.repeat(3)))![1]).toContain('textLength=');
+    expect(/class="title-block">.*?<text ([^>]*)>/.exec(svg('博物馆北翼'))![1]).not.toContain('textLength');
+  });
+
+  it.each([
+    ['wide characters', CHINESE.repeat(3)],
+    ['letters without a space', `${LONG}-${'annex-'.repeat(12)}`],
+    ['capital letters without a space', 'MUSEUM_NORTH_WING_'.repeat(14)],
+    ['names in capital letters, one after the other', 'MUSEUM_NORTH_WING_MOBILE_MAPPING_LEVEL_2_FINAL_CLIPPED'],
+  ])('keeps the scans of a combined plan inside the foot of the sheet: %s', (_, name) => {
+    const others = [1, 2, 3].map((i) => `${i}${name}`);
+    const foot = [...svg('Room', others).matchAll(/<text [^>]*font-size="(9\.5|10)"[^>]*>([^<]*)<\/text>/g)].map((m) => ({ size: Number(m[1]), text: m[2]! }));
+    const all = foot.map((l) => l.text).join('').replace(/\s/g, '');
+    for (const other of others) expect(all).toContain(other.replace(/\s/g, ''));
+    for (const l of foot) expect(estimatedWidth(l.text, l.size), l.text).toBeLessThanOrEqual(1120 - 2 * 36);
+  });
+
+  it('prints a Korean name stored in parts as the same name stored whole', () => {
+    const name = '박물관북쪽별관일층이동측량최종본';
+    const sheet = (n: string): string => svg(n, [1, 2, 3].map((i) => `${i}${n.repeat(5)}`));
+    expect(sheet(name.normalize('NFD')).normalize('NFC')).toBe(sheet(name));
+    expect(/class="title-block">.*?<text [^>]*>([^<]*)</.exec(sheet(name.normalize('NFD')))![1]!.normalize('NFC')).toBe(name);
   });
 });

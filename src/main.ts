@@ -105,7 +105,7 @@ import {
 import { codeOrName, makeExportCrsResolver, makePickFrames, makeStreamingCrsResolver, streamCrsReads, viewedExportCrs } from './app/exportCrsResolver';
 import { createInspectorVisualCoordinator } from './app/inspectorVisualCoordinator';
 import type { MeasurementExportActionDeps } from './app/measurementExportActions';
-import { exportImageAction, runPointExport } from './app/exportImageAction';
+import { exportImageAction, picturedScanName, runPointExport } from './app/exportImageAction';
 // Two-epoch change detection is loaded on demand (it pulls the terrain
 // ground-filter + rasteriser): see compareLoadedLayers' dynamic import.
 import { planInstantAnswer, sameSourcePair } from './intelligence/instantAnswer';
@@ -3666,7 +3666,7 @@ async function saveSnapshot(): Promise<void> {
     viewer,
     classScopeStamp: currentClassScopeStamp,
     referencePlaneNote: () => inspector.referencePlane?.figureNote() ?? null,
-    onError, toast: showLassoToast, progress: () => dropZone.task, baseName: () => baseName(viewer.streamingCloud?.name ?? scans.activeCloud()?.name ?? 'openlidarviewer'),
+    onError, toast: showLassoToast, progress: () => dropZone.task, baseName: () => baseName(picturedScanName(viewer, scans.activeId) ?? 'openlidarviewer'), // a hidden active scan does not name the picture
   };
   await loadSnapshotAction().then((m) => m.saveSnapshot(deps), () => onError('Could not save the view'));
 }

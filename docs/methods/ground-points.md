@@ -12,7 +12,7 @@ This page is the selection specification. Following it, another implementation s
 
 ## Input
 
-- A LAS or LAZ file, read record by record in full. A file that ends before its declared record count, or holds more records than it declares, is refused.
+- A LAS or LAZ file, read record by record in full. A file that ends before its declared record count, or holds more records than it declares, is refused. Extra records can pass unseen in a LAZ of point formats 0 to 5, and in a LAS when they lie far from the extent in its header ([limitations.md](../limitations.md#truncated-files)).
 - The horizontal coordinate reference system must be named in the file, projected, and in a known linear unit. A file without one, a geographic file, a geocentric file (such as EPSG:4978, whose X and Y are not a ground plane), or a file with an unknown horizontal unit is refused. A system set for the scan in the Inspector is not used. When it differs from the one in the file, the dialog, `README.md` and the `limitations` of `metadata.json` name both.
 
 Eligible returns are those with:

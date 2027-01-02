@@ -96,6 +96,7 @@ const STATES: Record<string, object> = {
   residentUnknown: { provenance: prov({ streaming: true, scope: 'resident-snapshot', complete: null, residentOnly: true, cls: ['producer', 'producer'] }), withheld: { sourcePoints: 10, analysedPoints: 10, withheldExcluded: 'unknown' } },
   mixedRead: { provenance: { ...prov({ scope: 'mixed-full-and-resident', complete: false, cls: ['producer', 'producer'] }), sources: [prov().sources[0], { ...prov({ streaming: true }).sources[0], layerId: 's' }] } },
   truncated: { provenance: prov({ trunc: true, cls: ['producer', 'producer'] }), withheld: { sourcePoints: 10, analysedPoints: 10, withheldExcluded: 'unknown' } },
+  residentTruncated: { provenance: prov({ streaming: true, scope: 'resident-snapshot', complete: false, residentOnly: true, trunc: true }), residentOnly: true, coverageNote: 'Truncated: 4 of 2,601 points read' },
   truncNote: { coverageNote: 'Truncated: 4 of 2,601 points read' },
   voxel: { withheld: { sourcePoints: 1912920, analysedPoints: 1912920, withheldExcluded: 'unknown', reduction: reduction('voxel-centroids') } },
   stride: { withheld: { sourcePoints: 1912920, analysedPoints: 1912000, withheldExcluded: 920, reduction: reduction('stride') } },
