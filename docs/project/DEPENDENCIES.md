@@ -24,7 +24,7 @@ not reach the deployed app or the production component set.
 | Canonical Node | 22.18.0 (`.nvmrc`) |
 | Canonical npm | 10.9.3 (`package.json` `packageManager`) |
 | `package-lock` lockfileVersion | 3 |
-| SBOM | CycloneDX 1.6, root `openlidarviewer@0.7.3-alpha.1`, 50 components besides the root (`--omit dev --package-lock-only`) |
+| SBOM | CycloneDX 1.6, root `openlidarviewer@0.7.3-alpha.1`, 51 components besides the root and 2 nested in them (`--omit dev --package-lock-only`) |
 
 The CycloneDX bill of materials for the production dependency set is in
 [sbom.json](../../sbom.json). Licences are credited in

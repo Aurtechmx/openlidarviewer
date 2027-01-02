@@ -25,6 +25,7 @@ import {
   type TileSchema,
 } from './tileRecord';
 import type { OocIndex } from './oocIndexer';
+import type { Truncation } from '../truncation';
 
 /**
  * Bumped when the manifest, the hierarchy or the point record changes meaning.
@@ -64,6 +65,12 @@ export interface TileManifest {
   readonly leafCount: number;
   /** What to tell the user about the file's header, as for the file loaded whole. */
   readonly loadWarning?: string;
+  /**
+   * The points read and the points the file holds, when its header declares too
+   * few. Absent otherwise, and in a store written before this field: a file cut
+   * short shows in {@link declaredPointCount}.
+   */
+  readonly truncation?: Truncation;
 }
 
 export interface TileStoreLeaf {
@@ -83,7 +90,7 @@ export function buildTileStore(
   index: OocIndex,
   schema: TileSchema,
   origin: readonly [number, number, number],
-  provenance?: { readonly declaredPointCount: number; readonly complete: boolean; readonly loadWarning?: string },
+  provenance?: { readonly declaredPointCount: number; readonly complete: boolean; readonly loadWarning?: string; readonly truncation?: Truncation },
 ): { manifest: TileManifest; manifestJson: string; hierarchy: string } {
   if (tileRecordBytes(schema) !== index.recordBytes) {
     throw new Error(
@@ -109,6 +116,7 @@ export function buildTileStore(
     depth: index.grid.depth,
     leafCount: index.leaves.length,
     ...(provenance?.loadWarning ? { loadWarning: provenance.loadWarning } : {}),
+    ...(provenance?.truncation ? { truncation: provenance.truncation } : {}),
   };
   const hierarchy =
     index.leaves.map((l) => `${l.key === '' ? ROOT_TOKEN : l.key} ${l.pointCount}`).join('\n') + '\n';
@@ -142,6 +150,21 @@ function triple(value: unknown, what: string): [number, number, number] {
 function bool(value: unknown, what: string): boolean {
   if (typeof value !== 'boolean') fail(`${what} must be a boolean`);
   return value;
+}
+
+/** The manifest's `truncation`, which has to describe the points the store holds. */
+function parseTruncation(value: unknown, pointCount: number): Truncation {
+  const t = asRecord(value, 'truncation');
+  const read = nonNegativeInt(t.read, 'truncation.read');
+  const declared = nonNegativeInt(t.declared, 'truncation.declared');
+  if (read !== pointCount) fail(`truncation.read ${read} differs from pointCount ${pointCount}`);
+  if (declared <= read) fail(`truncation.declared ${declared} is not above truncation.read ${read}`);
+  return {
+    read,
+    declared,
+    ...(t.lowCount === undefined ? {} : { lowCount: bool(t.lowCount, 'truncation.lowCount') }),
+    ...(t.atLeast === undefined ? {} : { atLeast: bool(t.atLeast, 'truncation.atLeast') }),
+  };
 }
 
 export function parseTileManifest(input: unknown): TileManifest {
@@ -200,6 +223,7 @@ export function parseTileManifest(input: unknown): TileManifest {
     depth: nonNegativeInt(m.depth, 'depth'),
     leafCount: nonNegativeInt(m.leafCount, 'leafCount'),
     ...(m.loadWarning ? { loadWarning: m.loadWarning } : {}),
+    ...(m.truncation === undefined ? {} : { truncation: parseTruncation(m.truncation, pointCount) }),
   };
 }
 

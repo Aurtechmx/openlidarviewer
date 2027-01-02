@@ -444,6 +444,7 @@ a second module with the same `id` throws. Add a matching
   | `@loaders.gl/gltf` | glTF and GLB parsing |
   | `draco3d` | Draco-compressed glTF and PNTS decoding |
   | `laz-perf` | LAZ decompression (WASM) |
+  | `las-laz-js` | LAZ compression for exports |
   | `pdf-lib` | PDF report rendering |
   | `@pdf-lib/fontkit` | Font embedding for PDF exports |
   | `pdfjs-dist` | PDF preview |

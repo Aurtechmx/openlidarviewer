@@ -514,7 +514,7 @@
       },
       {
         "file": "src/export/safeText.ts",
-        "importers": 37
+        "importers": 40
       },
       {
         "file": "src/io/crs.ts",
@@ -529,15 +529,15 @@
         "importers": 32
       },
       {
+        "file": "src/io/truncation.ts",
+        "importers": 32
+      },
+      {
         "file": "src/geo/height.ts",
         "importers": 31
       },
       {
         "file": "src/geo/CoordinateTypes.ts",
-        "importers": 30
-      },
-      {
-        "file": "src/io/truncation.ts",
         "importers": 30
       },
       {

@@ -398,6 +398,12 @@ export interface ExportContext {
    * export path then reaches the source answer without consulting anything.
    */
   readonly continuityCapabilities?: ContinuityCapabilities;
+  /**
+   * Called once, when the pixels of the image are taken. What follows can wait
+   * long for the source checksum, so a caller compares here what it says of the
+   * image with the live view. What it throws ends the export.
+   */
+  readonly onCapture?: () => void;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

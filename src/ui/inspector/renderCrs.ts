@@ -46,6 +46,10 @@ export function renderCrs(
   /** The up axis of a PLY or OBJ with no coordinate system, and how to change it. */
   up: UpAxisSection | null = null,
 ): void {
+  // The menus below are new elements on every draw. The one that has the
+  // keyboard focus is remembered by its name, so its successor gets it.
+  const focused = typeof document === 'undefined' ? null : document.activeElement;
+  const held = focused && body.contains(focused) ? focused.getAttribute('aria-label') : null;
   body.replaceChildren();
 
   // ── Detected / active CRS summary ──────────────────────────────────────
@@ -239,6 +243,10 @@ export function renderCrs(
     select,
   );
   if (up) body.append(...upAxisPicker(up));
+  if (held !== null) {
+    const menu = [...body.querySelectorAll<HTMLElement>('select')].find((m) => m.getAttribute('aria-label') === held);
+    (menu ?? select).focus({ preventScroll: true });
+  }
 }
 
 /** The up axis picker: read from the points, or set by hand. */

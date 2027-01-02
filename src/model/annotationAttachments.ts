@@ -11,6 +11,7 @@
  * PNG, JPEG, WebP and PDF are accepted.
  */
 
+import { singleLine } from '../export/safeText';
 import { sha256OfBytes } from '../io/heavy/sha256OfBytes';
 
 export type AttachmentMediaType = 'image/png' | 'image/jpeg' | 'image/webp' | 'application/pdf';
@@ -37,6 +38,9 @@ export class AttachmentRefusal extends Error {
   }
 }
 
+/** Leading bytes read to tell the type of a file. */
+const HEAD_BYTES = 16;
+
 /** The media type the leading bytes declare, or null for anything else. */
 export function sniffAttachmentType(head: Uint8Array): AttachmentMediaType | null {
   const at = (i: number, bytes: number[]) => bytes.every((b, k) => head[i + k] === b);
@@ -60,11 +64,11 @@ function freshId(): string {
   return `att_${b[0]!.toString(36)}${b[1]!.toString(36)}`;
 }
 
-/** Clean a file name for display and package paths: no folders, no control characters. */
+/** Clean a file name for display and package paths: no folders, no control or invisible characters. */
 export function cleanAttachmentName(name: string): string {
   const base = name.split(/[\\/]/).pop() ?? '';
   // eslint-disable-next-line no-control-regex
-  const clean = base.replace(/[\u0000-\u001f\u007f]/g, '').trim();
+  const clean = singleLine(base.replace(/[\u0000-\u001f\u007f]/g, '')).trim();
   const cut = clean.length > MAX_ATTACHMENT_NAME_CHARS ? clean.slice(0, MAX_ATTACHMENT_NAME_CHARS) : clean;
   return cut.length > 0 ? cut : 'attachment';
 }
@@ -75,7 +79,7 @@ export async function describeAttachment(file: Blob, name: string): Promise<Atta
   if (file.size > MAX_ATTACHMENT_BYTES) {
     throw new AttachmentRefusal(`${cleanAttachmentName(name)} is larger than ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MiB.`);
   }
-  const head = new Uint8Array(await file.slice(0, 16).arrayBuffer());
+  const head = new Uint8Array(await file.slice(0, HEAD_BYTES).arrayBuffer());
   const mediaType = sniffAttachmentType(head);
   if (!mediaType) throw new AttachmentRefusal(`${cleanAttachmentName(name)} is not a PNG, JPEG, WebP or PDF file.`);
   return { id: freshId(), name: cleanAttachmentName(name), mediaType, bytes: file.size, sha256: await sha256OfBytes(await file.arrayBuffer()) };
@@ -120,14 +124,24 @@ export function parseAttachmentRefs(v: unknown): AttachmentRef[] {
 /** Attachment bytes held for the session, keyed by SHA-256 so one file attached twice is stored once. */
 export class AttachmentStore {
   private readonly blobs = new Map<string, Blob>();
+  private readonly heads = new Map<string, Promise<Uint8Array>>();
 
   put(ref: AttachmentRef, blob: Blob): void {
     if (blob.size !== ref.bytes) throw new AttachmentRefusal(`${ref.name} changed size since it was attached.`);
     this.blobs.set(ref.sha256, blob);
+    const head = blob.slice(0, HEAD_BYTES).arrayBuffer().then((b) => new Uint8Array(b));
+    // A read that fails is reported when the file is opened.
+    head.catch(() => undefined);
+    this.heads.set(ref.sha256, head);
   }
 
   get(ref: AttachmentRef): Blob | undefined {
     return this.blobs.get(ref.sha256);
+  }
+
+  /** The first bytes of a held file. They are read when it is put, so that a click that opens it waits for no read. */
+  head(ref: AttachmentRef): Promise<Uint8Array> | undefined {
+    return this.heads.get(ref.sha256);
   }
 
   has(ref: AttachmentRef): boolean {
@@ -138,11 +152,12 @@ export class AttachmentStore {
   retainOnly(refs: Iterable<AttachmentRef>): void {
     const keep = new Set<string>();
     for (const r of refs) keep.add(r.sha256);
-    for (const k of [...this.blobs.keys()]) if (!keep.has(k)) this.blobs.delete(k);
+    for (const k of [...this.blobs.keys()]) if (!keep.has(k)) { this.blobs.delete(k); this.heads.delete(k); }
   }
 
   clear(): void {
     this.blobs.clear();
+    this.heads.clear();
   }
 }
 

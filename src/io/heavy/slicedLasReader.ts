@@ -21,6 +21,7 @@ import type { RangeSource } from '../range/RangeSource';
 import { parseLasHeader, pointFormatHasRgb, type LasHeader } from '../lasHeader';
 import { lasOriginFor, recordWorld } from '../lasDataOrigin';
 import { assertLasCountWritten, boundLasRecords, lasRecordsToRead, recordsPastCount } from '../lasRecordsPastCount';
+import type { Truncation } from '../truncation';
 import {
   allocRawPoints,
   decodeContext,
@@ -88,6 +89,8 @@ export interface SlicedLasOpen {
   readonly boundsTrusted: boolean;
   /** What the load says about the header: bounds that were not trusted, or records past the declared count. */
   readonly headerWarning?: string;
+  /** Set when the header declares fewer points than the file holds. */
+  readonly truncation?: Truncation;
   /** Read one batch of `count` records starting at `firstPointIndex`. */
   readBatch(firstPointIndex: number, count: number): Promise<SlicedLasBatch>;
   /** Iterate every batch in file order. */
@@ -187,6 +190,7 @@ export async function openSlicedLas(
     origin,
     boundsTrusted: choice.boundsTrusted,
     headerWarning: [choice.warning, past?.warning].filter(Boolean).join(' ') || undefined,
+    truncation: past?.truncation,
     readBatch,
     batches,
   };

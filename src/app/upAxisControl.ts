@@ -32,10 +32,10 @@ export interface UpAxisNotice {
   readonly onClick: () => void;
 }
 
-/** That notice, or null when the points read Y up, the format's own rule, or the axis was chosen. */
+/** That notice, or null when the scan has too few points to read, where the format's own rule applies, or the axis was chosen. */
 export function upAxisNotice(c: UpAxisSection): UpAxisNotice | null {
-  if (c.chosen || c.reading === undefined || c.reading === 'y') return null;
-  return c.reading === 'z'
-    ? { text: 'Up axis read from the points: Z.', label: 'Use Y up', onClick: () => c.choose('y') }
-    : { text: 'Up axis not clear from the points, read as Y.', label: 'Use Z up', onClick: () => c.choose('z') };
+  if (c.chosen || c.reading === undefined) return null;
+  if (c.reading === 'z') return { text: 'Up axis read from the points: Z.', label: 'Use Y up', onClick: () => c.choose('y') };
+  const text = c.reading === 'y' ? 'Up axis read from the points: Y.' : 'Up axis not clear from the points, read as Y.';
+  return { text, label: 'Use Z up', onClick: () => c.choose('z') };
 }

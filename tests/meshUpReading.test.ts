@@ -235,16 +235,28 @@ describe('what the app says about the axis', () => {
     expect(upAxisControlOf({ ...s, sourceFormat: 'glb' }, null)).toBeNull();
   });
 
-  it('offers the other axis when the points read Z up or not clearly, and says nothing otherwise', () => {
+  it('names the axis read from the points and offers the other one, and says nothing without a reading or after a choice', () => {
     const picked: Array<string | null> = [];
     const choose = (axis: 'y' | 'z' | null): void => void picked.push(axis);
-    for (const reading of ['z', 'unclear'] as const) upAxisNotice({ reading, chosen: null, choose })!.onClick();
-    expect(picked).toEqual(['y', 'z']);
+    for (const reading of ['z', 'y', 'unclear'] as const) upAxisNotice({ reading, chosen: null, choose })!.onClick();
+    expect(picked).toEqual(['y', 'z', 'z']);
     expect(upAxisNotice({ reading: 'z', chosen: null, choose })).toMatchObject({ text: 'Up axis read from the points: Z.', label: 'Use Y up' });
+    expect(upAxisNotice({ reading: 'y', chosen: null, choose })).toMatchObject({ text: 'Up axis read from the points: Y.', label: 'Use Z up' });
     expect(upAxisNotice({ reading: 'unclear', chosen: null, choose })!.text).toBe('Up axis not clear from the points, read as Y.');
-    for (const c of [{ reading: 'y', chosen: null }, { reading: undefined, chosen: null }, { reading: 'z', chosen: 'z' }] as const) {
+    for (const c of [{ reading: undefined, chosen: null }, { reading: 'y', chosen: 'z' }, { reading: 'z', chosen: 'z' }] as const) {
       expect(upAxisNotice({ ...c, choose })).toBeNull();
     }
+  });
+
+  it('names the axis of a file opened from disk: a room stored Y up, and not a file with too few points to read', async () => {
+    const notice = async (points: number): Promise<string | undefined> => {
+      const rows = SHAPES['a room']!(rng(5)).slice(0, points).map(([x, y, z]) => `${x.toFixed(3)} ${z.toFixed(3)} ${(-y).toFixed(3)}`);
+      const text = `ply\nformat ascii 1.0\nelement vertex ${rows.length}\nproperty float x\nproperty float y\nproperty float z\nend_header\n${rows.join('\n')}\n`;
+      const control = upAxisControlOf(await loadPly(new TextEncoder().encode(text).buffer as ArrayBuffer, 'room.ply'), null)!;
+      return upAxisNotice({ ...control, choose: () => {} })?.text;
+    };
+    expect(await notice(12000)).toBe('Up axis read from the points: Y.');
+    expect(await notice(150)).toBeUndefined();
   });
 });
 

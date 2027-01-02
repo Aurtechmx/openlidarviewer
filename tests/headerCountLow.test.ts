@@ -195,6 +195,12 @@ describe('an OBJ with vertices outside its faces', () => {
     expect(warnings(c)).toContain('4 of 8 vertices belong to no face, line or point record and were not read.');
   });
 
+  it.each([
+    ['f 1 2 3\nf 1 2 99\n', 5], ['f 1 2 3\nf 4 5 6\nf 7 1 99\n', 1], ['f 1 2 3\nf 2 3 40\nf 3 4 41\nl 0 -20\n', 4], ['p 1 2 99\n', 6],
+  ])('does not count a reference to a vertex the file does not hold: %j', async (records, left) => {
+    expect(warnings(await open(`${v}\n${records}`))).toContain(`${left} of 8 vertices belong to no face, line or point record and were not read.`);
+  });
+
   it('says nothing when every vertex is used, or when there is no such record', async () => {
     for (const text of [v, `${v}\nf 1 2 3\nf 4 5 6\nl 7 8\n`]) expect(warnings(await open(text))).toBe('');
   });

@@ -148,6 +148,7 @@ export const orthographicRgbExporter: ExportFactory = {
       // A null framed render (device hiccup, degenerate footprint) falls
       // through to the plain view capture rather than failing the export.
       if (framed) {
+        context.onCapture?.();
         // No-data pixels are alpha 0 when the render composed a coverage mask;
         // the PNG itself says so in a text chunk, beside the result metadata.
         const transparent = framed.noDataTransparent === true;

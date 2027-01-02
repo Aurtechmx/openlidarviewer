@@ -554,6 +554,18 @@ describe('rule 4 — the field is additive, so an older session still loads', ()
     expect(back!.sources.map((s) => s.layerId)).toEqual(['layer-alpha-9f2c', 'layer-beta-41ab']);
   });
 
+  it('calls a file cut before its block size was known truncated, and keeps that through a session file', () => {
+    for (const truncation of [{ read: 2000, declared: 2000, headerCut: true }, { read: 4, declared: 2601, atLeast: true }]) {
+      const rec = buildProfileProvenance(input({ sources: [source({ truncation })] }));
+      const back = loadProvenance(JSON.parse(serializeProfileProvenance(rec)))!;
+      for (const r of [rec, back]) {
+        expect(r.sources[0]!.truncation).toEqual(truncation);
+        expect(r.complete).toBe(false);
+        expect(describeProfileProvenance(r)).toMatch(/^Truncated static source, incomplete read/);
+      }
+    }
+  });
+
   it('reads a record only at the version the record module is on', () => {
     // The io reader mirrors PROFILE_PROVENANCE_VERSION rather than importing
     // it, so this is what pins the two together.

@@ -28,7 +28,7 @@ import { offerSessionAwaitingScan, pendingSessionWaits, readSessionEdits, sessio
 import { noteOpeningMode } from './viewLayerColors';
 import { applyImportedCredits } from '../io/sessionCredits';
 import { adoptMemoryCopy } from './memoryCopies';
-export { clearPendingSessionRestore, heldSessionClassChanges, heldSessionClip, heldSessionColours, heldSessionWork, pendingSessionWaits, sessionSaveRefusal, snapshotRefusal } from './pendingSessionRestore';
+export { clearPendingSessionRestore, forgetSessionUpAxes, heldSessionClassChanges, heldSessionClip, heldSessionColours, heldSessionWork, pendingSessionWaits, sessionSaveRefusal, snapshotRefusal } from './pendingSessionRestore';
 // The shell binds held work to the recovery journal and to a streamed open through this.
 export { heldWorkRecovery } from './heldWorkRecoveryDeps';
 import { whileSceneWhole } from './sceneWhole';

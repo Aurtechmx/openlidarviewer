@@ -11,6 +11,7 @@
  * The panel never changes the package.
  */
 import { el } from './dom';
+import { singleLine } from '../export/safeText';
 import { readFromArchiveText } from '../io/archiveSource';
 import type { ReviewAnalysisEntry, ReviewFinding, ReviewManifest, ReviewSource } from '../review/packageManifest';
 import type { AnalysisRecord } from '../review/analysisRecords';
@@ -224,14 +225,16 @@ export function createReviewPanel(o: ReviewPanelOptions): ReviewPanel {
     o.notes && o.notes.length > 0 ? el('div', {}, [el('p', { text: 'Left out of the package:' }), el('ul', {}, o.notes.map((n) => el('li', { text: n })))]) : null,
   );
 
+  /** The name of a packaged file as shown, without characters that change how it reads. */
+  const fileName = (p: string): string => singleLine(m.artifacts.find((x) => x.path === p)?.name ?? p.split('/').pop() ?? p);
+
   // Reports and the picture of the view.
   const reports = m.reports.filter((p) => !failed.has(p));
   const overview = m.views.find((v) => v.sessionView === null && v.thumbnail && !failed.has(v.thumbnail));
   const docs = reports.length === 0 && !overview ? null : section(
     'Report',
     ...reports.map((p) => {
-      const a = m.artifacts.find((x) => x.path === p)!;
-      return button(`Open ${a.name ?? p.split('/').pop()}`, 'Opens the PDF in a new tab', () => o.openArtifact(p));
+      return button(`Open ${fileName(p)}`, 'Opens the PDF in a new tab', () => o.openArtifact(p));
     }),
     overview ? el('figure', { className: 'olv-review-figure' }, [image(overview.thumbnail!, overview.title), el('figcaption', { text: overview.title })]) : null,
   );
@@ -287,8 +290,7 @@ export function createReviewPanel(o: ReviewPanelOptions): ReviewPanel {
       findingRows.push({ f, open, why });
       const measure = measurementText(f);
       const atts = f.attachments.map((p) => {
-        const a = m.artifacts.find((x) => x.path === p);
-        const name = a?.name ?? p.split('/').pop() ?? p;
+        const name = fileName(p);
         return failed.has(p)
           ? el('span', { className: 'olv-review-basis', text: `${name} (changed, not shown)` })
           : button(name, `Open ${name}`, () => o.openArtifact(p), 'olv-review-link');
@@ -300,7 +302,7 @@ export function createReviewPanel(o: ReviewPanelOptions): ReviewPanel {
         measure ? el('div', { className: 'olv-review-figure-line', text: measure }) : null,
         ...(f.measurement?.caveats ?? []).map((c) => el('div', { className: 'olv-review-basis', text: c })),
         atts.length > 0 ? el('div', { className: 'olv-review-attachments' }, [el('span', { text: 'Attachments: ' }), ...atts]) : null,
-        f.attachmentsLeftOut ? el('div', { className: 'olv-review-basis', text: `Attached but not in the package: ${f.attachmentsLeftOut.join(', ')}.` }) : null,
+        f.attachmentsLeftOut ? el('div', { className: 'olv-review-basis', text: `Attached but not in the package: ${f.attachmentsLeftOut.map((name) => singleLine(name)).join(', ')}.` }) : null,
         open ? el('div', { className: 'olv-review-actions' }, [open]) : el('div', { className: 'olv-review-basis', text: view ? `Saved view: ${view.title}` : 'No saved view.' }),
         why,
       ].filter((k): k is HTMLElement => k !== null));

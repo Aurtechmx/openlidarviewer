@@ -3939,7 +3939,7 @@ export class Viewer {
   async exportImage(
     mode: ExportMode,
     options: ExportOptions = {},
-    classScopeStamp = '',
+    classScopeStamp = '', onCapture?: () => void,
   ): Promise<ExportResult> {
     const adapter = this._buildExportAdapter(); // LIVE closures: snapshots NOTHING (gate: exportImageAction)
     const studio = await loadExportStudio();
@@ -3951,7 +3951,7 @@ export class Viewer {
         camera: this._camera,
         canvas: this._canvas,
         adapter,
-        classScopeStamp, // empty when nothing is hidden
+        classScopeStamp, onCapture, // the stamp is empty when nothing is hidden
       },
       options,
     )));

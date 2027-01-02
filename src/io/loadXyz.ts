@@ -546,10 +546,10 @@ function listsColumns(names: readonly string[]): boolean {
   return coordinates > 2 || (coordinates === 2 && known === names.length - 1);
 }
 
-/** True when the first three names are x, y and z in that order, with a unit or without. */
-function namesInPlace(names: readonly string[]): boolean {
+/** True when x, y and z are named at these places, the first three in that order if none are given, with a unit or without. */
+function namesInPlace(names: readonly string[], at: readonly number[] = [0, 1, 2]): boolean {
   return mixedPairRefusal(names) === null && (['x', 'y', 'z'] as const).every((axis, i) => {
-    const name = (names[i] ?? '').trim().toLowerCase();
+    const name = (names[at[i]!] ?? '').trim().toLowerCase();
     return (unitSuffixed(name)?.axis ?? COLUMN_ALIASES[name] ?? UNMAPPED_COORDINATE_WORDS.get(name)) === axis;
   });
 }
@@ -673,6 +673,8 @@ function titleMayBeHeader(names: readonly string[]): boolean {
 
 /** Most step statements kept from the headers of an appended file. */
 const MAX_STEP_LINES = 128;
+/** Most comments above the data that list columns and map no x, y and z, each checked at the first record. */
+const MAX_UNMAPPED_COMMENTS = 16;
 const OLV_HEADER = /^#\s*OpenLiDARViewer (ASC|XYZ) export\s*$/;
 
 /**
@@ -1015,8 +1017,11 @@ function loadXyzSync(
   // The last comment line of names that maps x, y and z. It holds until the
   // first record: a metadata or prose comment after it does not clear it.
   let namedComment: string | null = null;
-  // The last comment line that lists columns and maps no x, y and z. It holds as long.
-  let unmappedComment: string | null = null;
+  // The comment lines that list columns and map no x, y and z, the last one at the end. They hold as long.
+  const unmappedComments = new Set<string>();
+  // What holds for those lists at the first record. `rule`: the rule of a list that stands alone, when no line
+  // gave the columns or a comment did that may be prose. `report`: a load warning. `ignore`: nothing is said.
+  let otherLists: 'rule' | 'report' | 'ignore' = 'rule';
   // The separator of the header row that was mapped.
   let headerSep: Separator = null;
   // The first column declaration in a comment (names or `# columns:`), to refuse one that differs.
@@ -1036,7 +1041,11 @@ function loadXyzSync(
     commentHeader = text;
     const key = text === null ? null : commentMapping(text, layout);
     if (key === null) {
-      if (text !== null && listsUnmappedColumns(text)) unmappedComment = text;
+      if (text !== null && listsUnmappedColumns(text)) {
+        unmappedComments.delete(text);
+        unmappedComments.add(text);
+        if (unmappedComments.size > MAX_UNMAPPED_COMMENTS) unmappedComments.delete(unmappedComments.values().next().value!);
+      }
       return;
     }
     declareInComment(key, n, text!);
@@ -1052,17 +1061,20 @@ function loadXyzSync(
     return { x: at, y: at + 1, z: at + 2, r: colour ? at + 3 : -1, g: colour ? at + 4 : -1, b: colour ? at + 5 : -1, intensity: -1, classification: -1, classOrigin: -1, withheld: -1 };
   };
   const readByPosition = layout ? `The columns were read in the order of the file extension (${layout.join(', ')}).` : 'The columns were read by position.';
+  const howRead = (): string => (columns && declaredNames ? `The columns were read as the ${mappedHeader ? 'line' : 'comment'} (${declaredNames.filter((t) => t !== '').join(', ')}) names them.` : readByPosition);
   // A refusal for names of x, y and z in place behind a point number. It is lifted when the first column counts up.
   let heldRefusal: string | null = null;
   const malformed = (message: string): LoadError => new LoadError('malformed-file', message, undefined, { userFacing: true });
   /**
    * Refuses the load for column names that map no x, y and z. Names under lines
    * of title or before another comment (`unsure`) give a load warning when they
-   * name x, y and z in the columns these are read from by position.
+   * name x, y and z in the columns these are read from.
    */
   const refuseNames = (names: readonly string[], refusal: string, unsure: boolean): void => {
     const numbersFirst = POINT_NUMBERS.includes(bareName(names[0] ?? '')) && namesInPlace(names.slice(1));
-    if (unsure && (leadingId ? numbersFirst : namesInPlace(names))) headerWarnings.push(`${refusal} ${readByPosition}`);
+    const inPlace = columns ? namesInPlace(names, [columns.x, columns.y, columns.z]) : leadingId ? numbersFirst : namesInPlace(names);
+    // A list that names the same places as the line that gave the columns leaves the positions right.
+    if ((unsure || columns) && inPlace) headerWarnings.push(`${refusal} ${howRead()}`);
     else if (unsure && numbersFirst && !leadingId) heldRefusal = refusal;
     else throw malformed(refusal);
   };
@@ -1086,15 +1098,15 @@ function loadXyzSync(
     } else if (whole) {
       if (!titleMayBeHeader(names) && !headerShaped(names)) return;
       const refusal = headerRefusal(names);
-      // The words of any other comment may be prose, so only column words refuse the load.
+      // The words of any other comment may be prose, so only a list of columns refuses the load.
       const header = last && titleMayBeHeader(names);
       const { coordinates, known } = columnWords(names);
-      if (refusal && (header || (coordinates > 0 && known === names.length))) {
+      if (refusal && otherLists === 'rule' && (header || (coordinates > 0 && known === names.length) || (listsColumns(names) && titleMayBeHeader(names)))) {
         refuseNames(names, refusal, !header);
         return;
       }
       if (refusal) {
-        headerWarnings.push(`${refusal} ${readByPosition}`);
+        headerWarnings.push(`${refusal} ${howRead()}`);
         return;
       }
       why = 'names no x, y or z column';
@@ -1104,7 +1116,7 @@ function loadXyzSync(
     }
     const count = fieldCount(fields);
     headerWarnings.push(
-      `The comment that names the columns (${shown.join(', ')}) ${why || `has ${shown.length} names but the first record has ${count} ${count === 1 ? 'field' : 'fields'}`}, so it was not used. ${readByPosition}`,
+      `The comment that names the columns (${shown.join(', ')}) ${why || `has ${shown.length} names but the first record has ${count} ${count === 1 ? 'field' : 'fields'}`}, so it was not used. ${howRead()}`,
     );
   };
   // Lines that are neither empty nor comments, counted from the top.
@@ -1367,6 +1379,24 @@ function loadXyzSync(
     return verdict === 'tabs' ? tabs : ws;
   };
 
+  /** A comment above the data split into names, and the fields of the first record they stand over. */
+  const listOver = (text: string, line: string, tok: string[]) => {
+    const { names: all, split, sep: cSep } = commentNames(text);
+    const spaced = cSep === '\t' && sep === null && line.includes('\t') && all.some((n) => /\s/.test(n));
+    const fields = spaced ? splitTabs(line) : tok;
+    const count = fieldCount(fields);
+    const onePerField = (list: readonly string[]): boolean => list.length === fields.length || list.length === count;
+    // `;x;y;z` has an empty first name when the records have one more column and the first holds a
+    // row number or a label. Otherwise its `;` is a comment marker.
+    const marked = text.startsWith(';');
+    const unmarked = marked ? all.slice(all.findIndex((t) => t !== '')) : all;
+    const rowIndex = sep === ';' && all.length === count && (WHOLE_NUMBER.test(fields[0]!) || startsWithWord(fields[0]))
+      && !NOT_COORDINATES.has(bareName(unmarked[0] ?? ''));
+    const names = rowIndex ? all : unmarked;
+    const isList = names.length > 1 && split.every((t) => !Number.isFinite(num(t)));
+    return { all, names, cSep, spaced, fields, count, marked, onePerField, whole: onePerField(names), isList, named: isList ? declaredColumns(names, layout) : null };
+  };
+
   const holdsPoint = (fields: readonly string[]): boolean =>
     (columns ? [columns.x, columns.y, columns.z] : [0, 1, 2]).every((i) => Number.isFinite(num(fields[i])));
 
@@ -1437,6 +1467,7 @@ function loadXyzSync(
           columns = declared;
           declaredWidth = names.length;
           declaredNames = names;
+          otherLists = 'ignore';
         }
       }
       const derivedM = DERIVED_CLASS_COMMENT.exec(line);
@@ -1492,23 +1523,12 @@ function loadXyzSync(
     // another number of fields are reported (see reportUnusedNames).
     // A comment of names that maps x, y and z comes first, then one that lists
     // other columns, then the last comment, whatever comments follow it.
-    const pendingComment = namedComment ?? unmappedComment ?? commentHeader;
+    const pendingComment = seenData ? null : namedComment ?? [...unmappedComments].pop() ?? commentHeader;
+    const lastComment = commentHeader;
+    let examined: string | null = null;
     if (!seenData && !columns && !partialHeader && pendingComment !== null) {
-      const { names: all, split, sep: cSep } = commentNames(pendingComment);
-      const spaced = cSep === '\t' && sep === null && line.includes('\t') && all.some((n) => /\s/.test(n));
-      const fields = spaced ? splitTabs(line) : tok;
-      const count = fieldCount(fields);
-      const onePerField = (list: readonly string[]): boolean => list.length === fields.length || list.length === count;
-      // `;x;y;z` has an empty first name when the records have one more column and the first holds a
-      // row number or a label. Otherwise its `;` is a comment marker.
-      const marked = pendingComment.startsWith(';');
-      const unmarked = marked ? all.slice(all.findIndex((t) => t !== '')) : all;
-      const rowIndex = sep === ';' && all.length === count && (WHOLE_NUMBER.test(fields[0]!) || startsWithWord(fields[0]))
-        && !NOT_COORDINATES.has(bareName(unmarked[0] ?? ''));
-      const names = rowIndex ? all : unmarked;
-      const whole = onePerField(names);
-      const isList = names.length > 1 && split.every((t) => !Number.isFinite(num(t)));
-      const named = isList ? declaredColumns(names, layout) : null;
+      examined = pendingComment;
+      const { all, names, cSep, spaced, fields, count, marked, onePerField, whole, isList, named } = listOver(pendingComment, line, tok);
       const namesNumber = names[0] === '' || POINT_NUMBERS.includes(bareName(names[0] ?? ''));
       // Column names that leave out the point number are one fewer than the fields.
       const behindNumber = leadingId && !namesNumber && names.length + 1 === count && columnWords(names).known === names.length;
@@ -1528,6 +1548,8 @@ function loadXyzSync(
           numbered = oneOnward;
           declaredWidth = names.length;
           declaredNames = numbered ? ['', ...names] : names;
+          const written = names.filter((t) => t !== '');
+          otherLists = columnWords(written).known < written.length ? 'rule' : 'report';
           if (fewer && !leadingId) idRun = { next: NaN, rows: 0, notByte: 0, notUnit: 0 };
           skippedNames = null;
           [x, y, z] = at as [number, number, number];
@@ -1543,7 +1565,19 @@ function loadXyzSync(
       }
       commentHeader = null;
       // A title or a count before the first record leaves the names in force.
-      if (columns || (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z))) namedComment = unmappedComment = null;
+      if (columns || (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z))) namedComment = null;
+    }
+    // Every other comment that lists columns and maps no x, y and z is held to the same rule as one that stands
+    // alone, unless the columns came from a comment of column names only or from a line above the data that may
+    // be a title: then one with a name for each field is reported.
+    if (!seenData && unmappedComments.size > 0 && Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)) {
+      for (const text of otherLists === 'ignore' ? [] : unmappedComments) {
+        if (text === examined) continue;
+        const { names, fields, whole } = listOver(text, line, tok);
+        if (otherLists === 'report' && !whole) continue;
+        reportUnusedNames(names, null, fields, whole, text === lastComment && names.length === fields.length, n);
+      }
+      unmappedComments.clear();
     }
     if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
       // A header row mapped by name over records with fewer fields than the
@@ -1597,6 +1631,7 @@ function loadXyzSync(
       if (named) {
         seenHeaderRow = true;
         columns = named;
+        otherLists = nameSep === null && columnWords(names).known < names.length ? 'report' : 'ignore';
         mappedHeader = names;
         headerSep = nameSep;
         declaredWidth = fieldCount(names);

@@ -238,7 +238,7 @@ A `.tif` or `.tiff` opened beside a scan is drawn as an image layer under the po
 Truncated files:
 
 - A LAS, PTX or PTS file that ends early opens with the records it holds and reads "Truncated: N of M points read". A truncated LAZ is refused. A PTS with no count line has no declared total to compare against.
-- A LAS, LAZ, PCD or binary PLY whose header declares fewer points than the file holds opens with the declared points and says how many were left. Correct the count in the header to open the rest.
+- A LAS, LAZ, PCD or binary PLY whose header declares fewer points than the file holds opens with the declared points and says how many were left. Correct the count in the header to open the rest. Until then the full-resolution export of the streamed file and the ground points export are refused.
 - In a PTX, a short block followed by a valid block header ends at that header, and the file reads as partial. Reading stops at the first short block whose following lines cannot be read as a header.
 
 PTS and PTX:

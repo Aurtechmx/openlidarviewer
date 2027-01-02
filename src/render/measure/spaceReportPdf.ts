@@ -30,7 +30,7 @@ import type { ObjectMetrics } from '../../terrain/objectMetrics';
 import { buildSpaceReportContent, spaceReportWords, type ReportWords } from '../../terrain/space/spaceReportLayout';
 import type { Truncation } from '../../io/truncation';
 import type { AnalysedClip } from '../../terrain/export/analysedBasis';
-import { planIsLowestLevel } from '../../terrain/space/scanBasis';
+import { planIsLowestLevel, type NamedTruncation } from '../../terrain/space/scanBasis';
 import { languageInfo } from '../../i18n/languages';
 import { ENGLISH, type ExportLocale } from '../../i18n/exportLocale';
 import { planReasons, planWords } from '../../terrain/space/floorplan/planWords';
@@ -68,6 +68,8 @@ export interface SpaceReportPdfInput {
   readonly coverageNote?: string | null;
   /** The points read and declared of a truncated source file; written in the report's language. */
   readonly truncation?: Truncation | null;
+  /** The same for each truncated source file when the figures combine several scans. */
+  readonly truncations?: readonly NamedTruncation[] | null;
   /** The clip box the figures were measured under; see {@link SpaceReportInput.clip}. */
   readonly clip?: AnalysedClip | null;
   /** The language and number style to write the report in; English when absent. */
@@ -180,8 +182,15 @@ async function buildSpaceReportPdfStyled(
   };
 
   // ── Title + subtitle ──
-  text(content.title, M, y - 16, 18, bold);
-  y -= 22;
+  // A name wider than the page goes on the next line; the end of it says what was measured.
+  const titleW = PW - 2 * M;
+  const titleLines = bold.widthOfTextAtSize(safe(content.title), 18) > titleW
+    ? wrapReportField(content.title, bold, 18, titleW, false) : [content.title];
+  for (const line of titleLines) {
+    room(64); // this line, the subtitle and the rule
+    text(line, M, y - 16, 18, bold);
+    y -= 22;
+  }
   text(content.subtitle, M, y - 12, 11, font, DIM);
   y -= 24;
   page.drawLine({ start: { x: M, y }, end: { x: PW - M, y }, thickness: 1, color: FRAME });

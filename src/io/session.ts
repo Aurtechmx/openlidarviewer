@@ -2149,8 +2149,9 @@ function parseProfileProvenance(v: unknown): ProfileProvenance | undefined {
       ...(raw.truncation && typeof raw.truncation === 'object' &&
         isFiniteNum((raw.truncation as { read?: unknown }).read) &&
         isFiniteNum((raw.truncation as { declared?: unknown }).declared) &&
-        (raw.truncation as { read: number }).read < (raw.truncation as { declared: number }).declared
-        ? { truncation: { read: (raw.truncation as { read: number }).read, declared: (raw.truncation as { declared: number }).declared } }
+        ((raw.truncation as { read: number }).read < (raw.truncation as { declared: number }).declared || (raw.truncation as { headerCut?: unknown }).headerCut === true)
+        ? { truncation: { read: (raw.truncation as { read: number }).read, declared: (raw.truncation as { declared: number }).declared,
+            ...((raw.truncation as { headerCut?: unknown }).headerCut === true ? { headerCut: true } : {}), ...((raw.truncation as { atLeast?: unknown }).atLeast === true ? { atLeast: true } : {}) } }
         : {}),
     });
   }

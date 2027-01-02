@@ -101,6 +101,7 @@ const EN = {
   pointsLine: '{measured} measured / {loaded} loaded in viewer',
   coverageLine: SCAN_BASIS_TEXT.coverageLine[0],
   truncated: SCAN_BASIS_TEXT.truncated[0],
+  truncatedHeader: SCAN_BASIS_TEXT.truncatedHeader[0],
 
   notSurveyGrade: NOT_SURVEY_GRADE_NOTE,
   evidence:
@@ -259,6 +260,7 @@ const ES: Catalog = {
   pointsLine: '{measured} medidos / {loaded} cargados en el visor',
   coverageLine: SCAN_BASIS_TEXT.coverageLine[1],
   truncated: SCAN_BASIS_TEXT.truncated[1],
+  truncatedHeader: SCAN_BASIS_TEXT.truncatedHeader[1],
 
   notSurveyGrade: 'Aptitud: no tiene calidad topográfica salvo que se valide contra puntos de control en campo.',
   evidence:
@@ -416,6 +418,7 @@ const PT: Catalog = {
   pointsLine: '{measured} medidos / {loaded} carregados no visualizador',
   coverageLine: SCAN_BASIS_TEXT.coverageLine[2],
   truncated: SCAN_BASIS_TEXT.truncated[2],
+  truncatedHeader: SCAN_BASIS_TEXT.truncatedHeader[2],
 
   notSurveyGrade: 'Adequação: sem qualidade de levantamento topográfico, salvo validação com pontos de controle em campo.',
   evidence:
@@ -572,6 +575,7 @@ const FR: Catalog = {
   pointsLine: '{measured} mesurés / {loaded} chargés dans la visionneuse',
   coverageLine: SCAN_BASIS_TEXT.coverageLine[3],
   truncated: SCAN_BASIS_TEXT.truncated[3],
+  truncatedHeader: SCAN_BASIS_TEXT.truncatedHeader[3],
 
   notSurveyGrade: "Usage : pas de qualité topographique sans validation par des points de contrôle terrain.",
   evidence:
@@ -728,6 +732,7 @@ const DE: Catalog = {
   pointsLine: '{measured} gemessen / {loaded} im Viewer geladen',
   coverageLine: SCAN_BASIS_TEXT.coverageLine[4],
   truncated: SCAN_BASIS_TEXT.truncated[4],
+  truncatedHeader: SCAN_BASIS_TEXT.truncatedHeader[4],
 
   notSurveyGrade: 'Eignung: nicht vermessungstauglich, sofern nicht anhand von Kontrollpunkten im Feld validiert.',
   evidence:

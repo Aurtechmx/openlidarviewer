@@ -521,13 +521,16 @@ function floorPlanSvgDrawn(model: FloorPlanModel, opts: FloorPlanSvgOptions): st
   );
 
   // ── Title ──
-  const title = escapeXml((opts.title ?? t('defaultTitle')).trim() || t('defaultTitle'));
+  const title = (opts.title ?? t('defaultTitle')).trim() || t('defaultTitle');
+  // A name wider than the sheet is squeezed to it, clear of the axis arrow on the right.
+  const titleRoom = W - 2 * pad - (fitted ? 40 : 0);
+  const titleFit = estimatedWidth(title, 18) > titleRoom ? ` textLength="${titleRoom}" lengthAdjust="spacingAndGlyphs"` : '';
   // Claim-accurate subtitle: "wall-graph reconstruction" only when the walls
   // really were re-extruded from the centerline graph; still a preview.
   let kind = model.fromWallGraph ? t('kindGraph') : t('kindTrace');
   if (fitted) kind = t('kindLines');
   parts.push(
-    `<text x="${pad}" y="28" font-size="18" font-weight="bold" fill="${INK}">${title}</text>`,
+    `<text x="${pad}" y="28" font-size="18" font-weight="bold" fill="${INK}"${titleFit}>${escapeXml(title)}</text>`,
     `<text x="${pad}" y="46" font-size="11" fill="${DIM}">${escapeXml(t('subtitle', { kind }))}</text>`,
   );
 
@@ -843,7 +846,9 @@ function floorPlanSvgDrawn(model: FloorPlanModel, opts: FloorPlanSvgOptions): st
     const tbX = W - pad - tbW;
     const tbY = totalH - tbH - 8;
     const rawTitle = (opts.title ?? words.t('defaultTitle')).trim() || words.t('defaultTitle');
-    const tbTitle = rawTitle.length > 34 ? `${rawTitle.slice(0, 33)}…` : rawTitle;
+    // The end of a name says what was measured ("-clip", "-level-2"), so a long one is cut in the middle.
+    const chars = [...rawTitle];
+    const tbTitle = chars.length > 34 ? `${chars.slice(0, 19).join('')}…${chars.slice(-14).join('')}` : rawTitle;
     // 1 m = 96/0.0254 CSS px at 1:1 ⇒ nominal ratio = 3779.5 / (px per m).
     const ratio = scale > 0 ? Math.max(5, Math.round(3779.5 / scale / 5) * 5) : 0;
     const scaleTxt =
@@ -859,13 +864,13 @@ function floorPlanSvgDrawn(model: FloorPlanModel, opts: FloorPlanSvgOptions): st
     // by); one estimated wider than the box is squeezed to its width. This
     // covers the traced-wall extent line in every language as well.
     const room = tbW - 16;
-    const fitBox = (line: string): string =>
-      estimatedWidth(line, 8.5) > room ? ` textLength="${room}" lengthAdjust="spacingAndGlyphs"` : '';
+    const fitBox = (line: string, size = 8.5): string =>
+      estimatedWidth(line, size) > room ? ` textLength="${room}" lengthAdjust="spacingAndGlyphs"` : '';
     parts.push(
       `<g class="title-block">` +
         `<rect x="${tbX}" y="${tbY}" width="${tbW}" height="${tbH}" fill="${PAPER}" stroke="${INK}" stroke-width="1"/>` +
         `<line x1="${tbX}" y1="${tbY + 21}" x2="${tbX + tbW}" y2="${tbY + 21}" stroke="${INK}" stroke-width="0.55"/>` +
-        `<text x="${tbX + 8}" y="${tbY + 15}" font-size="11" font-weight="bold" fill="${INK}">${escapeXml(tbTitle)}</text>` +
+        `<text x="${tbX + 8}" y="${tbY + 15}" font-size="11" font-weight="bold" fill="${INK}"${fitBox(tbTitle, 11)}>${escapeXml(tbTitle)}</text>` +
         `<text x="${tbX + 8}" y="${tbY + 34}" font-size="8.5" fill="${INK}"${fitBox(overallTxt)}>${escapeXml(overallTxt)}</text>` +
         `<text x="${tbX + 8}" y="${tbY + 46}" font-size="8.5" fill="${INK}"${fitBox(areaTxt)}>${escapeXml(areaTxt)}</text>` +
         `<text x="${tbX + 8}" y="${tbY + 58}" font-size="8.5" fill="${INK}"${fitBox(scaleTxt)}>${escapeXml(scaleTxt)}</text>` +

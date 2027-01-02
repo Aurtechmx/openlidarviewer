@@ -10,7 +10,8 @@
  * fallback, and a truncated file is named as truncated (pointBasisOfCloud).
  * A stream reads "full file" only once its hierarchy is whole and every
  * record is resident (streamFullyLoaded), as the Export panel does, so a
- * preview sample reads "display sample".
+ * preview sample reads "display sample". A stream of a file that was not read
+ * whole is named as truncated, as the loaded file is.
  */
 
 import { pointBasisLine } from '../export/exportSummary';
@@ -18,6 +19,7 @@ import { classesEdited, pointBasisOfCloud, type PointBasisCloud } from '../expor
 import { classesChangedInApp, type ClassOriginFacts } from '../export/fullResClassGuard';
 import { streamedClassFacts, type OlvClassOrigin } from '../io/olvDeclaration';
 import { streamFullyLoaded } from '../intelligence/scanStory';
+import { truncatedBasisLine, type Truncation } from '../io/truncation';
 
 /** The active scan's point basis and class-edit state. */
 export interface ActiveScanBasis {
@@ -50,6 +52,8 @@ interface SourceCounts {
   readonly metadata?: PointBasisCloud['metadata'];
   readonly residentPointCount?: number;
   readonly sourcePointCount?: number | null;
+  /** A stream whose file was not read whole (`StreamingSource.truncation`). */
+  readonly truncation?: Truncation | null;
   /** A stream's hierarchy: whole or still being read. */
   readonly octree?: { readonly isComplete: boolean };
 }
@@ -62,6 +66,7 @@ function basisLine(c: SourceCounts, streamed: boolean): string | null {
     if (!finite(c.residentPointCount)) return null;
     const total = finite(c.sourcePointCount) ? c.sourcePointCount : null;
     const resident = c.residentPointCount;
+    if (c.truncation) return truncatedBasisLine(c.truncation, resident, true);
     if (total !== null && c.octree && streamFullyLoaded({ residentPointCount: resident, sourcePointCount: total, octree: c.octree })) {
       return pointBasisLine(true, total, null);
     }

@@ -36,7 +36,7 @@ import { ownerIdsOf } from './measurementOwnership';
 import { wholeFileSha256, onDigestProgress } from '../export/exportDigests';
 import { supportVerdict } from '../export/supportVerdict';
 import { triggerDownload } from '../io/download';
-import { imageThumbnail } from '../model/annotationAttachments';
+import { AttachmentRefusal, imageThumbnail } from '../model/annotationAttachments';
 import { openReviewPackageDialog } from '../ui/reviewPackageDialog';
 import { spanDays, type ScanTime } from '../terrain/change/acquisitionOrder';
 import { createReviewPanel, type PanelAnalysisRecord, type ReplayCheckName, type ReplayStatus, type ReviewPanel } from '../ui/reviewPanel';
@@ -740,7 +740,7 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
         try {
           store.put(ref, new Blob([b as BlobPart], { type: ref.mediaType }));
         } catch {
-          // An attachment whose recorded size or type disagrees stays unavailable; the finding still restores.
+          // An attachment whose recorded size disagrees stays unavailable; the finding still restores. Its type is checked when it is opened.
         }
       }
     }
@@ -895,7 +895,12 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
           return;
         }
         const a = m.artifacts.find((x) => x.path === path);
-        openAttachmentBlob(a?.name ?? path.split('/').pop() ?? path, mediaOf(path), new Blob([b as BlobPart]));
+        try {
+          openAttachmentBlob(a?.name ?? path.split('/').pop() ?? path, mediaOf(path), new Blob([b as BlobPart]), b);
+        } catch (e) {
+          if (!(e instanceof AttachmentRefusal)) throw e;
+          shell.toast(e.message);
+        }
       });
     },
     openIncludedScan: (sourceId) => {

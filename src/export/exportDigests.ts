@@ -63,11 +63,20 @@ export function onDigestProgress(file: File, fn: (fraction: number) => void): ()
   return () => { set.delete(fn); };
 }
 
-const cache = new WeakMap<File, Promise<string | null>>();
+/** The one hash of a File that every caller shares, and how many of them have not cancelled. */
+interface SharedHash {
+  readonly result: Promise<string | null>;
+  readonly stop: AbortController;
+  waiting: number;
+}
+
+const cache = new WeakMap<File, SharedHash>();
 
 /**
- * The source-file digest for `ref`, computed once per File. `signal` cancels a
- * long first hash; a cancelled or failed hash is not cached.
+ * The source-file digest for `ref`, computed once per File. `signal` cancels
+ * the wait of this caller, which returns at once. The hash itself ends when
+ * every caller has cancelled; one without a signal never does. A cancelled or
+ * failed hash is not cached.
  */
 export function sourceDigestOf(
   ref: ExportSourceRef | null | undefined,
@@ -78,23 +87,38 @@ export function sourceDigestOf(
   const file = ref ? cloudFileOf(ref.key) : undefined;
   if (!file) return Promise.resolve({ sha256: null, note: SOURCE_NOT_HELD_NOTE });
   if (signal?.aborted) return Promise.resolve({ sha256: null, note: SOURCE_CANCELLED_NOTE });
-  let pending = cache.get(file);
-  if (!pending) {
-    const own = digest(file, signal);
-    pending = own;
-    cache.set(file, own);
-    // A hash that failed (not one cancelled) is recorded, so a correction
-    // waiting on it is kept for this session only instead of waiting forever.
-    const failed = (): void => { if (!signal?.aborted) markSourceDigestFailed(file); };
-    void own.then((sha256) => { if (sha256) markSourceDigestSettled(file, sha256); else failed(); }, failed);
-    // Drop a cancelled hash at once, so the next export starts its own.
-    signal?.addEventListener('abort', () => { if (cache.get(file) === own) cache.delete(file); }, { once: true });
-  }
-  return pending.then((sha256) => {
+  const hash = cache.get(file) ?? startHash(file, digest);
+  hash.waiting++;
+  const forget = (): void => { if (cache.get(file) === hash) cache.delete(file); };
+  const done = hash.result.then((sha256): SourceDigest => {
     if (sha256) return { sha256, note: null };
-    if (cache.get(file) === pending) cache.delete(file);
-    return { sha256: null, note: signal?.aborted ? SOURCE_CANCELLED_NOTE : SOURCE_NOT_COMPUTED_NOTE };
+    forget();
+    return { sha256: null, note: SOURCE_NOT_COMPUTED_NOTE };
   });
+  if (!signal) return done;
+  return new Promise((resolve, reject) => {
+    const cancel = (): void => {
+      resolve({ sha256: null, note: SOURCE_CANCELLED_NOTE });
+      if (--hash.waiting > 0) return;
+      // Dropped at once, so the next export starts its own.
+      forget();
+      hash.stop.abort();
+    };
+    signal.addEventListener('abort', cancel, { once: true });
+    const settled = (): void => signal.removeEventListener('abort', cancel);
+    done.then((d) => { settled(); resolve(d); }, (e: unknown) => { settled(); reject(e); });
+  });
+}
+
+function startHash(file: File, digest: FileDigest): SharedHash {
+  const stop = new AbortController();
+  const hash: SharedHash = { result: digest(file, stop.signal), stop, waiting: 0 };
+  cache.set(file, hash);
+  // A hash that failed (not one cancelled) is recorded, so a correction
+  // waiting on it is kept for this session only instead of waiting forever.
+  const failed = (): void => { if (!stop.signal.aborted) markSourceDigestFailed(file); };
+  void hash.result.then((sha256) => { if (sha256) markSourceDigestSettled(file, sha256); else failed(); }, failed);
+  return hash;
 }
 
 /**

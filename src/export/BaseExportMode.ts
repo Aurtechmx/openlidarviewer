@@ -514,6 +514,7 @@ export async function runStudioExport(
     },
   );
   const blob = capture.blob;
+  context.onCapture?.();
   // Provenance belongs to the moment the PIXELS were taken. Camera, clip and
   // CRS were read after the compositing awaits below, so a view change or a
   // scan swap while the report and banner were drawn stamped this image with
@@ -521,6 +522,13 @@ export async function runStudioExport(
   const view = context.adapter.figureViewContext?.() ?? null;
   const crs = context.adapter.crsLabel();
   const credits = context.adapter.sourceCredits?.() ?? [];
+  const sourceInterpretation = context.adapter.sourceInterpretation?.() ?? null;
+  const provenanceSource = context.adapter.provenanceSource?.() ?? null;
+  // The colour mode this export FORCED is the chunk's own gate (see
+  // buildFigureProvenance), the facts are passed whenever the adapter
+  // has them, and a figure not captured in classification colour simply
+  // never carries the chunk.
+  const classification = context.adapter.classificationProvenance?.() ?? null;
 
   // Class-filter scope stamp threaded from the call site (Viewer → main.ts).
   // Empty when no class is hidden, so the banner + card row are no-ops and the
@@ -572,16 +580,12 @@ export async function runStudioExport(
     palette: paletteLabelOfOptions(options as Readonly<Record<string, unknown>>),
     camera: view?.camera ?? null,
     clip: view?.clip ?? null,
-    sourceInterpretation: context.adapter.sourceInterpretation?.() ?? null,
-    provenanceSource: context.adapter.provenanceSource?.() ?? null,
+    sourceInterpretation,
+    provenanceSource,
     presentation,
     reconstructedShare: null,
     sourceCredits: credits,
-    // The colour mode this export FORCED is the chunk's own gate (see
-    // buildFigureProvenance), the facts are passed whenever the adapter
-    // has them, and a figure not captured in classification colour simply
-    // never carries the chunk.
-    classification: context.adapter.classificationProvenance?.() ?? null,
+    classification,
   });
 
   return {

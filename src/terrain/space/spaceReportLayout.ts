@@ -31,7 +31,7 @@ import {
 import type { ObjectMetrics } from '../objectMetrics';
 import type { Truncation } from '../../io/truncation';
 import type { AnalysedClip } from '../export/analysedBasis';
-import { clipBasisLine } from './scanBasis';
+import { clipBasisLine, truncationLines, type NamedTruncation } from './scanBasis';
 import { SOFTWARE_NAME } from '../export/exportProvenance';
 import { type LinearUnitScale, UNIT_FACTORS } from '../../units/units';
 import { SPACE_REPORT_TEXT, type SpaceReportKey } from '../../i18n/deliverables/spaceReport';
@@ -92,6 +92,8 @@ export interface SpaceReportProvenance {
   readonly coverage?: string | null;
   /** The truncated file's counts; when present they are written in place of {@link coverage}. */
   readonly truncation?: Truncation | null;
+  /** The counts of each truncated file of several scans, each written on a line with its name. */
+  readonly truncations?: readonly NamedTruncation[] | null;
   readonly notSurveyGrade: string;
 }
 
@@ -114,6 +116,8 @@ export interface SpaceReportInput {
   readonly coverageNote?: string | null;
   /** The points read and declared of a truncated file; written in the report's language in place of {@link coverageNote}. */
   readonly truncation?: Truncation | null;
+  /** The same for each truncated file when the figures combine several scans, each written with its name. */
+  readonly truncations?: readonly NamedTruncation[] | null;
   /** The clip box the figures were measured under: the loaded points it keeps, of how many. */
   readonly clip?: AnalysedClip | null;
   /** Interior / object space metrics (capture quality + reasons live here). */
@@ -477,6 +481,7 @@ function assemble(
     loadedPointCount: space?.quality.sourcePointCount ?? null,
     coverage: input.coverageNote?.trim() || null,
     ...(input.truncation ? { truncation: input.truncation } : {}),
+    ...(input.truncations?.length ? { truncations: input.truncations } : {}),
     notSurveyGrade: t('notSurveyGrade'),
   };
   return {
@@ -568,8 +573,8 @@ function spaceProvenanceLines(p: SpaceReportProvenance, locale: ExportLocale = E
     kv(t('kUnits'), p.units),
     ...(locale.lang === 'en' ? [] : [kv(t('kLanguage'), info.name)]),
     kv(t('kPoints'), t('pointsLine', { measured: i0(p.measuredPointCount), loaded: i0(p.loadedPointCount) })),
-    ...(p.truncation
-      ? [kv(t('kCoverage'), t('coverageLine', { coverage: t('truncated', { read: i0(p.truncation.read), declared: `${i0(p.truncation.declared)}${p.truncation.atLeast ? '+' : ''}` }) }))]
+    ...(p.truncation || p.truncations
+      ? truncationLines(p, t, i0).map((line) => kv(t('kCoverage'), line))
       : p.coverage ? [kv(t('kCoverage'), t('coverageLine', { coverage: restyleNumbers(p.coverage, w.style) }))] : []),
     kv(t('kNote'), p.notSurveyGrade),
     kv(t('kEvidence'), t('evidence')),

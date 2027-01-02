@@ -163,4 +163,37 @@ describe('a PTS file with a line of names', () => {
     expect(points(cloud)).toEqual([[4, 5, 6]]);
     expect(warnings(cloud)).toContain('1 record was skipped for an unreadable x, y or z.');
   });
+  it.each([
+    ['X Y Z Reflectance', '1 2 3 45'], ['# X Y Z Amplitude', '1 2 3 45'], ['x y z reflectivity', '1 2 3 45'], ['X Y Z Reflectance R G B', '1 2 3 45 10 20 30'],
+  ])('reads %s as intensity and says nothing', async (names, row) => {
+    const cloud = await open('room.pts', `${names}\n${row}\n`);
+    expect(Array.from(cloud.intensity!)).toEqual([45]);
+    expect(warnings(cloud)).toBe('');
+  });
+  it.each(['X Y Z R G B Reflectance', 'X Y Z R G B Amplitude'])('refuses %s, which puts intensity after colour', async (names) => {
+    await expect(open('room.pts', `${names}\n1 2 3 10 20 30 45\n`)).rejects.toThrow(/holds x, y, z, intensity, r, g, b/);
+  });
+  it.each(['Site A 2023', 'Scan 1 of 3', 'Export 2023 of site', 'Building 12 2023', '12 Elm Street'])('takes the title %s for no record', async (title) => {
+    const cloud = await open('room.pts', `${title}\n1 2 3 45\n4 5 6 46\n`);
+    expect(points(cloud)).toEqual([[1, 2, 3], [4, 5, 6]]);
+    expect(warnings(cloud)).toBe('');
+  });
+  it.each(['1 bad 3 99', 'bad 2 3 99', '- 2 3 99', '1 bad bad 99', '1 bad 3', 'inf 2 3 99'])('counts the first record %s', async (record) => {
+    for (const head of ['', 'Site A 2023\n', '# X Y Z Intensity\n']) {
+      expect(warnings(await open('room.pts', `${head}${record}\n4 5 6 94\n7 8 9 95\n`)), head).toBe('1 record was skipped for an unreadable x, y or z.');
+    }
+  });
+  it('counts a line of words with a number after the first record', async () => {
+    expect(warnings(await open('room.pts', '1 2 3 45\nSite A 2023\n4 5 6 46\n'))).toBe('1 record was skipped for an unreadable x, y or z.');
+  });
+  it.each(['x y z in feet', 'Exported as x y z with no header'])('refuses names in another order when %s stands before or after them', async (prose) => {
+    for (const head of [`# y x z\n# ${prose}\n`, `# ${prose}\n# y x z\n`, `${prose}\ny x z\n`]) {
+      await expect(open('room.pts', `${head}5000 300 12\n5001 301 13\n`), head).rejects.toThrow('names its columns y, x, z');
+    }
+  });
+  it('keeps to the last line of names when that is a full list in the PTS order', async () => {
+    const cloud = await open('room.pts', '# y x z\n# x y z\n300 5000 12\n301 5001 13\n');
+    expect(points(cloud)).toEqual([[300, 5000, 12], [301, 5001, 13]]);
+    expect(warnings(cloud)).toBe('');
+  });
 });

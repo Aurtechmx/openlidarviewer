@@ -108,6 +108,7 @@ export async function buildTileStoreFromLas(
     declaredPointCount: las.declaredPointCount,
     complete: las.complete,
     loadWarning: las.headerWarning,
+    truncation: las.truncation,
   });
 
   if (options.sink) {
@@ -153,6 +154,7 @@ export async function buildTileStoreFromLaz(
     declaredPointCount: index.pointCount,
     complete: true,
     loadWarning: laz.headerWarning,
+    truncation: laz.truncation,
   });
 
   if (options.sink) {

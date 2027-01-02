@@ -336,6 +336,24 @@ describe('generateReportPdf — the report assembly body', () => {
     expect(summary.caveats.some((c) => c.startsWith('Truncated: 4 of 2,601 points read'))).toBe(true);
   });
 
+  it('does not call the points a file holds its declared total when the header declares too few', async () => {
+    const low = { ...staticCloud, declaredPointCount: 10, pointCount: 5, metadata: { ...staticCloud.metadata, truncation: { read: 5, declared: 10, lowCount: true } } };
+    const { deps, composeReportInputs } = makeReportDeps({ staticCloud: low as unknown as typeof staticCloud, crs: metreCrs });
+    await generateReportPdf('survey-summary', deps);
+    const rows = buildDatasetSummary((composeReportInputs.mock.calls[0]![0] as ReportInputs).metadata as unknown as MetadataInputs);
+    expect(rows.find((r) => r.label === 'Points')!.value).toBe('5');
+    expect(rows.find((r) => r.label === 'Coverage')!.value).toContain('Truncated: 5 of 10 points read');
+  });
+
+  it('names no declared total for a file cut before its block size was known', async () => {
+    const cut = { ...staticCloud, declaredPointCount: 2000, pointCount: 2000, metadata: { ...staticCloud.metadata, truncation: { read: 2000, declared: 2000, headerCut: true } } };
+    const { deps, composeReportInputs } = makeReportDeps({ staticCloud: cut as unknown as typeof staticCloud, crs: metreCrs });
+    await generateReportPdf('survey-summary', deps);
+    const rows = buildDatasetSummary((composeReportInputs.mock.calls[0]![0] as ReportInputs).metadata as unknown as MetadataInputs);
+    expect(rows.find((r) => r.label === 'Points')!.value).toBe('2,000');
+    expect(rows.find((r) => r.label === 'Coverage')!.value).toContain('Truncated: 2,000 points read before an incomplete block header');
+  });
+
   it('names the interpretation level in words in the Format row', async () => {
     const probed = { ...staticCloud, sourceFormat: 'xyz', metadata: { ...staticCloud.metadata, interpretationLevel: 'PROBABLE' } };
     const { deps, composeReportInputs } = makeReportDeps({ staticCloud: probed as unknown as typeof staticCloud, crs: metreCrs });

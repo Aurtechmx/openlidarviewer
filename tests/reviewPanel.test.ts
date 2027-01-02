@@ -182,6 +182,14 @@ describe('review panel', () => {
     expect(status((await make({ mode: 'preview', m })).root)).toBe(preview);
   });
 
+  it('names a packaged file without its invisible characters', async () => {
+    const m = manifest();
+    const named = m.artifacts.map((a) => (a.type === 'session' ? a : { ...a, name: 'site\u202efdp.exe' }));
+    const labels = (await make({ m: { ...m, artifacts: named } })).buttons().map((b) => b.textContent);
+    expect(labels).toEqual(expect.arrayContaining(['Open sitefdp.exe', 'sitefdp.exe']));
+    expect(labels.join()).not.toContain('\u202e');
+  });
+
   it('names a changed file and does not offer it', async () => {
     const { root, button } = await make({ failed: [{ path: 'attachments/photo.png', message: '"attachments/photo.png" does not match its recorded SHA-256.' }] });
     expect(findContaining(root, '2 of 3 files match their recorded SHA-256')).toBeTruthy();
@@ -192,7 +200,7 @@ describe('review panel', () => {
 
   it('names attachments the package does not carry', async () => {
     const base = manifest();
-    const m = { ...base, findings: [{ ...base.findings[0]!, attachmentsLeftOut: ['site photo.jpg', 'field note.pdf'] }] };
+    const m = { ...base, findings: [{ ...base.findings[0]!, attachmentsLeftOut: ['site\u202e photo.jpg', 'field note.pdf'] }] };
     const { root } = await make({ m });
     expect(findContaining(root, 'Attached but not in the package: site photo.jpg, field note.pdf.')).toBeTruthy();
   });

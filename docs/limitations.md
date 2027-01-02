@@ -982,10 +982,11 @@ are reconciled. Layers with different up axes are not analysed together.
 The up axis of a PLY or OBJ with no CRS is read from its points: from the floors,
 ceilings and flat ground they show, or from the axis along which the scan is thin.
 A wall scanned without ground has the layout of flat ground, so it can be read on
-its side. A tree, a pole or a smooth object scanned without ground, a room about
-as high as it is wide, or a narrow corridor square to the axes can stay unclear,
-and Y is then used. Fewer than 200 points are not read. Set the axis under
-Coordinate system when it is wrong.
+its side. A tree, a pole or a smooth object scanned without ground, or a room
+about as high as it is wide, can stay unclear, and Y is then used. A narrow
+corridor or a closet square to the axes can be read on its side or stay unclear.
+Fewer than 200 points are not read. Set the axis under Coordinate system when it
+is wrong.
 
 #### Vertical CRS in rasters
 

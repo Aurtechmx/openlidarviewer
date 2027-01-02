@@ -38,6 +38,7 @@ import type { SessionClassChange } from '../io/sessionClassChanges';
 import type { InspectionSession } from '../io/session';
 import type { ViewLayerColor } from '../io/viewDisplay';
 import { sameViewStyle, styleMissing } from '../io/viewStyle';
+import { forgetSessionMeshUps } from '../model/meshUp';
 import type { ClipBox } from '../render/clip/clipBox';
 import { overlayRegistry } from './overlayRegistry';
 
@@ -511,6 +512,15 @@ export function clearPendingSessionRestore(keepHeld = false): void {
   heldClasses = [];
   heldColours = [];
   heldClip = null;
+}
+
+/**
+ * The scene closed: the up axes its session brought for files that are not open
+ * stay out of the next session saved. While that session, or work of it, waits
+ * for a scan they are kept, since a save writes them back with that work.
+ */
+export function forgetSessionUpAxes(): void {
+  if (pending === null && heldClip === null && !sessionWorkWaits()) forgetSessionMeshUps();
 }
 
 /**

@@ -236,6 +236,7 @@ export async function selectGroundPoints(req: GroundSelectionRequest): Promise<G
     counts,
     fields,
   );
+  if (res.past) throw new GroundSelectionRefusal(`${res.past.warning} Nothing was written.`);
   if (res.read < res.declared) {
     throw new GroundSelectionRefusal(
       `The file ends after ${res.read.toLocaleString('en-US')} of its ${res.declared.toLocaleString('en-US')} declared records; the selection needs the whole file.`,

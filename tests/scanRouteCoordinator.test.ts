@@ -38,6 +38,7 @@ import {
 } from '../src/app/scanRouteCoordinator';
 import { createScanRouteService } from '../src/app/ScanRouteService';
 import type { AppContext } from '../src/app/appContext';
+import type { Truncation } from '../src/io/truncation';
 import type { ScanShape, SpaceKind } from '../src/terrain/scanShape';
 import { settleTerrainGatherFrame, gatherDeclineCause, MIXED_FRAME_REASON, MIXED_GLTF_FRAME_REASON, UNPROVEN_FRAME_REASON } from '../src/terrain/gatherUpAxis';
 import { CLIP_KEEPS_NO_COMBINED_POINTS, CLIP_KEEPS_NO_POINTS, CLIP_KEEPS_ONLY_WITHHELD, clipDeclineReason, clipLayersLeftOut, sampleStridedTerrain } from '../src/render/terrainStreamSample';
@@ -194,6 +195,45 @@ describe('scan route coordinator', () => {
     const ctx = c.spaceExport();
     expect(ctx?.basename).toBe('east');
     expect(ctx?.combinedWith).toEqual(['west']);
+  });
+
+  describe('when a file was not read whole', () => {
+    const cut = { read: 400, declared: 90_000 };
+    const low = { read: 100, declared: 300, lowCount: true };
+    /** The export context of a report read from `ids`, with the truncation of each scan by id. */
+    const contextOf = (ids: readonly string[], cuts: Record<string, Truncation | null>) => {
+      h = harness({ detect: 'interior' });
+      const names: Record<string, string> = { 'scan-1': 'east', 'scan-2': 'west', 'scan-3': 'north' };
+      h.deps = { ...h.deps, frame: { ...h.deps.frame, basename: () => 'east', layerName: (id: string) => names[id] ?? null, truncation: (id: string) => cuts[id] ?? null } };
+      h.geometry.gathered = { ...h.geometry.gathered!, sourceEpochs: Object.fromEntries(ids.map((id) => [id, 1])) };
+      const c = createScanRouteCoordinator(h.deps);
+      c.beginScan(true);
+      return c.spaceExport()!;
+    };
+
+    it('one scan carries its own truncation and the coverage note', () => {
+      const ctx = contextOf(['scan-1'], { 'scan-1': cut, 'scan-2': low });
+      expect(ctx).toMatchObject({ truncation: cut, coverageNote: 'Truncated: 400 of 90,000 points read' });
+      expect(ctx).not.toHaveProperty('truncations');
+    });
+
+    it('several scans carry the truncation of each cut one by name', () => {
+      const ctx = contextOf(['scan-1', 'scan-2', 'scan-3'], { 'scan-1': cut, 'scan-3': low });
+      expect(ctx.truncations).toEqual([{ name: 'east', truncation: cut }, { name: 'north', truncation: low }]);
+      expect(ctx).not.toHaveProperty('truncation');
+      expect(ctx).not.toHaveProperty('coverageNote');
+    });
+
+    it('the cut scan is named when it is not the active one', () => {
+      expect(contextOf(['scan-1', 'scan-2'], { 'scan-2': cut }).truncations).toEqual([{ name: 'west', truncation: cut }]);
+    });
+
+    it('whole scans carry none', () => {
+      for (const ids of [['scan-1'], ['scan-1', 'scan-2']]) {
+        const ctx = contextOf(ids, {});
+        for (const key of ['truncation', 'truncations', 'coverageNote']) expect(ctx).not.toHaveProperty(key);
+      }
+    });
   });
 
   it('a clip that keeps points of only the active scan names no other scan', () => {

@@ -27,6 +27,7 @@ import type { SpatialFrame } from '../../geo/frame/spatialFrame';
 import type { ChunkDecodeMetadata, DecodedChunk } from '../../io/copc/copcChunkDecode';
 import type { PntsDecodeMetadata } from '../../io/tiles3d/pntsDecode';
 import type { OlvClassOrigin } from '../../io/olvDeclaration';
+import type { Truncation } from '../../io/truncation';
 import type { SourceFloat32Step } from '../../model/PointCloud';
 import type { StreamingNode } from './StreamingNode';
 import type { NodeCounts, StreamingNodeStore } from './StreamingNodeStore';
@@ -228,6 +229,12 @@ export interface StreamingSource {
    * on the GPU is always known.
    */
   readonly sourcePointCount: number | null;
+  /**
+   * The points read against the points the file declares or holds, when the two
+   * differ; null when the file was read whole. Absent on a source that does not
+   * compare them.
+   */
+  readonly truncation?: Truncation | null;
   /**
    * Versioned content fingerprint taken at open from the bytes the open read
    * (`io/sourceFingerprint`), or null/absent when the source has none. Feeds

@@ -82,7 +82,7 @@ import { acquisitionForTarget, acquisitionNotHeld, acquisitionNotReadEvent, stre
 import { ownName, statesCrs, uncodedSystem, type SourceCrs } from '../convert/crsStatement';
 import { recordsNotReadLines, RGB_DEPTH_UNKNOWN_LOSS, spectralLosses, spectralLossSentence, SPECTRAL_LOSS_OPT_IN, storedChannelsHeld, type StoredColumns, validityUnconfirmedPanelLine, validityUnconfirmedShown } from '../convert/spectralLoss';
 import { streamedSpectral, type SourceSpectral } from '../io/sourceSpectral';
-import { truncationOf, type Truncation } from '../io/truncation';
+import { truncatedBasisLine, truncationOf, type Truncation } from '../io/truncation';
 import { sourceStepLine } from '../io/sourceCoordinateStep';
 import { collectForOpenScan, findingsScanOpen, sameExportTarget, EXPORT_SCAN_CHANGED_REFUSAL } from '../export/exportScanIdentity';
 import { prepareExportScope } from '../render/clip/clipExportScope';
@@ -419,6 +419,8 @@ export interface ExportPanelCallbacks {
     sourceTotal(): number | null;
     /** True for a LAS or LAZ streamed from disk: every point is read, the clip box optional. */
     wholeFile?(): boolean;
+    /** The stream's points read against those its file declares or holds; null when it was read whole. */
+    truncation?(): Truncation | null;
     read(clip: ClipBox | null, signal: AbortSignal, onProgress: (text: string) => void): Promise<StreamCropOutcome>;
   };
   /** Opening the clip of a streamed COPC scan as a loaded scan, offered under Convert at full resolution. */
@@ -1533,7 +1535,7 @@ export class ExportPanel {
     // "Open a scan to export" would say the opposite of what is on screen.
     // One fact per line in the panel's own type: a joined line wrapped mid-phrase.
     const lines = this._cropActive()
-      ? streamCropSummary(clipOn(), CONVERT_FORMATS[this._format].label, this._cb.streamCrop?.wholeFile?.() === true)
+      ? streamCropSummary(clipOn(), CONVERT_FORMATS[this._format].label, this._cb.streamCrop?.wholeFile?.() === true, this._cb.streamCrop?.truncation?.())
       : input.pointCount === 0 && !clip && this._cb.isStreamingPending?.() ? [WAITING_FOR_POINTS] : s.lines.length > 0 ? s.lines : [s.line];
     // A streamed source's validity fields not yet confirmed as flags: their missing-sample count is unknown.
     // Only LAS 1.4 from the source records writes the field itself. A full
@@ -2703,10 +2705,10 @@ function rereadGaveNothing(mismatch: boolean): string {
 }
 
 /** The summary lines of a streamed COPC export at full resolution: what the read will take, or what it needs first. */
-function streamCropSummary(mode: 'keep-inside' | 'keep-outside' | null, format: string, wholeFile = false): string[] {
+function streamCropSummary(mode: 'keep-inside' | 'keep-outside' | null, format: string, wholeFile = false, cut: Truncation | null = null): string[] {
   if (wholeFile) {
     const which = mode === 'keep-inside' ? 'Every point inside the clip box' : mode === 'keep-outside' ? 'Every point outside the clip box' : 'Every point of the file';
-    return [`Format: ${format}`, `${which}, read again from the file in parts`, mode ? 'Point basis: full file, clipped' : 'Point basis: full file'];
+    return [`Format: ${format}`, `${which}, read again from the file in parts`, cut ? truncatedBasisLine(cut, cut.read, false) : mode ? 'Point basis: full file, clipped' : 'Point basis: full file'];
   }
   if (mode === null) return ['Turn on a Keep inside clip box: full resolution of a streamed scan reads only the points inside it.'];
   if (mode === 'keep-outside') return ['Set the clip box to Keep inside: full resolution of a streamed scan reads only the points inside it.'];

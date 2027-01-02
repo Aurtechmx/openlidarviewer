@@ -210,7 +210,7 @@ These are the faults of v0.7.2 most likely to have affected a result or lost wor
 - A stored copy that you restore from the recovery notice is deleted once the session on the page is stored. v0.7.2 deleted it first, so the work was lost when the page closed in between.
 - A volume reopened on a scan with another unit keeps its outline, and its cut, fill and net are withheld with the reason.
 - An edit of a profile's corridor width, percentile or sample count is kept when the list is redrawn.
-- A LAS, LAZ or binary PLY whose header declares fewer points than the file holds says how many it left out. v0.7.2 opened part of the scan without a word.
+- A LAS, LAZ or binary PLY whose header declares fewer points than the file holds says how many it left out. v0.7.2 opened part of the scan without a word. When such a file was streamed from disk, v0.7.2 exported the declared points as the full file; that export is refused until the count in the header is corrected.
 - The column names of a point list are followed in more cases: in a comment with a title or other comments below it, under several title lines, and in a table with a row index. Names that are not used are named in a load warning. v0.7.2 read such files by position, which could swap x and y or take a time for x.
 - A text point file whose lines end in a carriage return alone opens with all its points. v0.7.2 opened it as one point.
 - A PTS file whose names give another column order, and a compressed PCD whose block does not match its header, are refused. v0.7.2 opened both with wrong coordinates.

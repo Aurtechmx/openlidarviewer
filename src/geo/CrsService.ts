@@ -1104,7 +1104,8 @@ export class CrsService {
   /**
    * Tell the listeners again, with the CRS and the revision unchanged, when a
    * large file streamed beside the loaded scans opens, closes or gets another
-   * CRS. Nothing computed under the current CRS goes out of date.
+   * CRS, or when a choice of up axis moves no axis. Nothing computed under the
+   * current CRS goes out of date.
    */
   announce(): void {
     for (const fn of this._listeners) {

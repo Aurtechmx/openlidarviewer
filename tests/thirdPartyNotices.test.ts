@@ -75,6 +75,27 @@ describe('gen-third-party-notices', () => {
     expect([...(BINARY_ONLY as Set<string>)].sort()).toEqual(builds.sort());
   });
 
+  it('lists every production package of the lockfile by name and version, a second copy under another package included', () => {
+    const lock = JSON.parse(readFileSync(join(ROOT, 'package-lock.json'), 'utf8')) as { packages: Record<string, { version: string; dev?: boolean }> };
+    const at = 'node_modules/';
+    const installed = Object.entries(lock.packages).filter(([k, e]) => k.includes(at) && !e.dev).map(([k, e]) => `${k.slice(k.lastIndexOf(at) + at.length)} ${e.version}`);
+    const doc = readFileSync(join(ROOT, 'docs/project/THIRD_PARTY_NOTICES.md'), 'utf8');
+    const list = doc.slice(doc.indexOf('### Complete bundled set'), doc.indexOf('## Vendored font'));
+    const listed = [...list.matchAll(/^- (\S+ \d[\w.-]*\w)/gm)].map((m) => m[1]);
+    expect(listed.sort()).toEqual(installed.sort());
+    // The count beside each licence is the number of packages under it.
+    for (const [, n, items] of list.matchAll(/\((\d+) packages?\):\n\n((?:- .*\n)+)/g)) expect(items!.trim().split('\n')).toHaveLength(Number(n));
+  });
+
+  it('has LICENSING.md name every production package under another licence than MIT, the fonts aside', () => {
+    const lock = JSON.parse(readFileSync(join(ROOT, 'package-lock.json'), 'utf8')) as { packages: Record<string, { license?: string; dev?: boolean }> };
+    const at = 'node_modules/';
+    const others = Object.entries(lock.packages).filter(([k, e]) => k.includes(at) && !e.dev && !['MIT', 'OFL-1.1'].includes(e.license ?? '')).map(([k]) => k.slice(k.lastIndexOf(at) + at.length));
+    const page = readFileSync(join(ROOT, 'LICENSING.md'), 'utf8');
+    expect(others.length).toBeGreaterThan(0);
+    expect(others.filter((name) => !page.includes(name))).toEqual([]);
+  });
+
   it('replaces only the text between the markers', () => {
     const doc = `head\n\n${BEGIN}\nold\n${END}\ntail\n`;
     expect(spliceBlock(doc, `${BEGIN}\nnew\n${END}`)).toBe(`head\n\n${BEGIN}\nnew\n${END}\ntail\n`);

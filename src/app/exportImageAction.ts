@@ -102,7 +102,7 @@ export function exportImageAction(mode: ExportMode, deps: ExportImageActionDeps)
   // await and the scene adapter reads live state through closures, so nothing
   // stops the user opening another scan in the gap: the pixels would come from
   // the new scan while the filename and class-scope stamp below describe this
-  // one. Captured here, compared before anything is written.
+  // one. Captured here, compared when the pixels are taken.
   const requestedTarget = deps.scans.activeExportTargetId();
   const sourceName = picturedName(viewer, deps.scans.activeId);
   const base = sourceName ? deps.baseName(sourceName) : 'openlidarviewer';
@@ -128,18 +128,23 @@ function renderAndSave(
   // Thread the active class-scope stamp so a filtered export carries the
   // "showing N of M classes" banner; empty when nothing is hidden.
   let stamp = '';
-  const render = () => viewer.exportImage(mode, {}, (stamp = deps.currentClassScopeStamp()));
+  let checked = false;
+  // Run when the pixels are taken: the name, the banner and the check that
+  // places the image on a map describe the scan and the filter read before.
+  const check = (): void => {
+    checked = true;
+    // The scan moved while the Studio loaded or rendered. The bytes in hand
+    // describe whatever is on screen now; the name and stamp describe what was
+    // asked for. There is no honest file to write from that pair.
+    if (!sameExportTarget(requestedTarget, deps.scans.activeExportTargetId())) {
+      throw new Error(EXPORT_SCAN_CHANGED_REFUSAL);
+    }
+    if (deps.currentClassScopeStamp() !== stamp) throw new Error(CLASS_FILTER_CHANGED);
+  };
+  const render = () => viewer.exportImage(mode, {}, (stamp = deps.currentClassScopeStamp()), check);
   return (deps.withoutReferencePlane ? deps.withoutReferencePlane(render) : render())
     .then(async (result) => {
-      // The scan moved while the Studio loaded or rendered. The bytes in hand
-      // describe whatever is on screen now; the name and stamp describe what was
-      // asked for. There is no honest file to write from that pair.
-      if (!sameExportTarget(requestedTarget, deps.scans.activeExportTargetId())) {
-        throw new Error(EXPORT_SCAN_CHANGED_REFUSAL);
-      }
-      // The pixels are drawn with the filter as it is then. The banner and the
-      // check that places the image on a map use the stamp read before.
-      if (deps.currentClassScopeStamp() !== stamp) throw new Error(CLASS_FILTER_CHANGED);
+      if (!checked) check();
       // Georeferenced ortho path: when the exporter returned world-file data
       // (true top-down ortho frame + known world origin + CRS WKT), the download
       // is one ZIP — PNG + `.pgw` + `.prj` — that GIS software place directly.

@@ -28,7 +28,7 @@ const MAX_CONTENT_CHARS = 256;
 
 const byScan = new WeakMap<object, MeshUpAxis>();
 const byContent = new Map<string, MeshUpAxis>();
-/** Files whose choice came with a session, written back while they are closed. */
+/** Files whose choice came with the open session, written back while they are closed. */
 const fromSession = new Set<string>();
 
 /** The axis the user chose for this scan, or null. */
@@ -57,8 +57,9 @@ export function chooseMeshUp(scan: MeshUpSource, axis: MeshUpAxis | null): void 
 }
 
 /**
- * Called when a scan's fingerprint becomes known: a choice a session holds for
- * that file applies from here. True when the scan's axis choice changed.
+ * Keep on the scan itself the choice held for its file. That choice applies as
+ * soon as the scan has its fingerprint, which the open sets before the scan is
+ * added, so this moves no axis. True when the scan did not hold it yet.
  */
 export function settleMeshUp(scan: MeshUpSource): boolean {
   const saved = scan.sourceDigest ? byContent.get(scan.sourceDigest) : undefined;
@@ -91,6 +92,11 @@ export function restoreMeshUpChoices(choices: readonly MeshUpChoice[] | undefine
     fromSession.add(content);
   }
   return changed;
+}
+
+/** Stop writing back the choices a session brought for files that are closed. Each file keeps its choice in this page. */
+export function forgetSessionMeshUps(): void {
+  fromSession.clear();
 }
 
 /** A session's `upChoices`, or undefined when absent or with no valid entry. */

@@ -120,6 +120,113 @@ describe('a comment of names that map no x, y and z', () => {
   });
 });
 
+describe('a list of columns that cannot be mapped, beside another comment', () => {
+  const NUMBERED = '101 300 5000 12\n205 301 5001 13\n99 302 5002 14\n';
+  const PROSE = [
+    'x y z in feet', 'x y z coordinates', 'x y z coordinates in US survey feet', 'easting northing height in feet', 'Exported as x y z with point numbers',
+    'z y x coordinates', 'North East corner', 'Station elevation', 'XYZ export', 'surveyed in the morning',
+  ];
+  const beside = (list: string, prose: string): string[] => [`# ${list}\n# ${prose}\n`, `# ${prose}\n# ${list}\n`, `# ${list}\n\n// ${prose}\n`, `# ${prose}\n# surveyed 2019\n# ${list}\n`];
+
+  it.each(PROSE)('is refused as it is alone: %s', async (prose) => {
+    for (const list of ['id x_ft y_ft z_ft', 'point north east up', 'id east north up']) {
+      for (const head of [`# ${list}\n`, ...beside(list, prose)]) await expect(open('a.xyz', `${head}${NUMBERED}`), head).rejects.toThrow(/^The header names /);
+    }
+    for (const head of beside('northing_ft easting_ft elevation_ft', prose)) await expect(open('a.xyz', `${head}${NORTH_FIRST}`), head).rejects.toThrow('with a unit (ft)');
+    for (const head of beside('code x_ft y_ft z_ft quality', prose)) await expect(open('a.xyz', `${head}101 300 5000 12 4\n205 301 5001 13 4\n`), head).rejects.toThrow('with a unit (ft)');
+  });
+
+  it.each(PROSE)('is named in a warning when its names do not match the record: %s', async (prose) => {
+    for (const head of beside('id x_ft y_ft z_ft', prose)) {
+      const cloud = await open('a.xyz', `${head}${NUMBERED.replaceAll('\n', ' 7\n')}`);
+      expect(warnings(cloud), head).toContain('The comment that names the columns (id, x_ft, y_ft, z_ft) has 4 names but the first record has 5 fields, so it was not used. ');
+    }
+    for (const head of beside('north east up', prose)) {
+      expect(warnings(await open('a.xyz', `${head}${NORTH_FIRST}`)), head).toContain('(north, east, up) names no x, y or z column, so it was not used. ');
+    }
+  });
+
+  it('is refused over point numbers that count up when the prose has a word for each field', async () => {
+    const counted = '1 300 5000 12\n2 301 5001 13\n3 302 5002 14\n';
+    for (const head of beside('id x_ft y_ft z_ft', 'x y z coordinates')) await expect(open('a.xyz', `${head}${counted}`), head).rejects.toThrow('with a unit (ft)');
+    const cloud = await open('a.xyz', `# id x_ft y_ft z_ft\n# x y z in feet\n${counted}`);
+    expect(points(cloud)).toEqual([...EAST_FIRST, [302, 5002, 14]]);
+    expect(warnings(cloud)).toContain('x_ft, y_ft and z_ft with a unit (ft)');
+  });
+
+  it('is refused under a line of title that names x and y', async () => {
+    await expect(open('a.xyz', `# id x_ft y_ft z_ft\nProfile x y\n${NUMBERED}`)).rejects.toThrow('with a unit (ft)');
+  });
+
+  it('is named in a warning beside a line of title with a word for each field', async () => {
+    for (const head of ['# id x_ft y_ft z_ft\nx y z coordinates\n', 'x y z coordinates\n# id x_ft y_ft z_ft\n']) {
+      expect(warnings(await open('a.xyz', `${head}${NUMBERED}`)), head).toMatch(/^The header names x_ft, y_ft and z_ft with a unit \(ft\).* The columns were read as the line \(x, y, z, coordinates\) names them\.$/);
+    }
+  });
+
+  it('says nothing under a header row or a "# columns:" line', async () => {
+    for (const head of ['# x_ft, y_ft, z_ft\nx,y,z\n', '# x_ft y_ft z_ft\n# columns: x y z\n', '# columns: x y z\n# x_ft y_ft z_ft\n', '# x_ft y_ft z_ft\nx y z\n']) {
+      const cloud = await open('a.xyz', `${head}300,5000,12\n301,5001,13\n`);
+      expect(points(cloud), head).toEqual(EAST_FIRST);
+      expect(warnings(cloud), head).toBe('');
+    }
+  });
+
+  it('says which comment the columns were read from', async () => {
+    const cloud = await open('a.xyz', `# y x z coordinates\n# north east up\n5000 300 12 7\n5001 301 13 7\n`);
+    expect(points(cloud)).toEqual(EAST_FIRST);
+    expect(warnings(cloud)).toBe('The comment that names the columns (north, east, up) has 3 names but the first record has 4 fields, so it was not used. The columns were read as the comment (y, x, z, coordinates) names them.');
+  });
+
+  it('is refused when its order is not the one the columns were read in', async () => {
+    await expect(open('a.xyz', '# x_ft y_ft z_ft code\n# y x z coordinates\n300 5000 12 7\n301 5001 13 7\n')).rejects.toThrow('with a unit (ft)');
+  });
+
+  it('opens beside prose with names in place, as before any other comment', async () => {
+    for (const text of ['# x_ft y_ft z_ft code\n# x y z coordinates\n300 5000 12 7\n301 5001 13 7\n', '# y_ft x_ft z_ft code\n# y x z quality\n5000 300 12 7\n5001 301 13 7\n']) {
+      const cloud = await open('a.xyz', text);
+      expect(points(cloud)).toEqual(EAST_FIRST);
+      expect(warnings(cloud)).toMatch(/with a unit \(ft\).* names them\.$/);
+    }
+  });
+
+  it('is refused alone, or as the last comment beside prose, although its names are in place', async () => {
+    for (const head of ['# x_ft y_ft z_ft code\n', '# x y z in feet or so\n# x_ft y_ft z_ft code\n']) await expect(open('a.xyz', `${head}300 5000 12 7\n301 5001 13 7\n`), head).rejects.toThrow('with a unit (ft)');
+  });
+
+  it.each([
+    ['# x y z quality\n# x_ft y_ft z_ft quality\n'],
+    ['# x_ft y_ft z_ft quality\n# x y z quality\n'],
+  ])('is named in a warning when it agrees with the comment that gave the columns: %j', async (head) => {
+    const cloud = await open('a.xyz', `${head}300 5000 12 7\n301 5001 13 8\n`);
+    expect(points(cloud)).toEqual(EAST_FIRST);
+    expect(warnings(cloud)).toContain('x_ft');
+  });
+
+  it('is named in one warning only', async () => {
+    for (const head of ['# north east up\n', '# x y z in feet\n# north east up\n', '# north east up\n# x y z in feet\n# north east up\n']) {
+      expect(warnings(await open('a.xyz', `${head}300 5000 12\n301 5001 13\n`)).match(/north, east, up/g), head).toHaveLength(1);
+    }
+  });
+
+  it('is named in a warning beside a comment of names that gives the columns', async () => {
+    for (const head of beside('x_ft y_ft z_ft', 'x y z')) {
+      const cloud = await open('a.xyz', `${head}300 5000 12\n301 5001 13\n`);
+      expect(points(cloud)).toEqual(EAST_FIRST);
+      expect(warnings(cloud), head).toMatch(/^The header names x_ft, y_ft and z_ft with a unit \(ft\).* The columns were read as the comment \(x, y, z\) names them\.$/);
+    }
+    for (const head of beside('id x_ft y_ft z_ft', 'x y z')) await expect(open('a.xyz', `${head}${NUMBERED}`), head).rejects.toThrow('with a unit (ft)');
+  });
+
+  it('does not hide or change a comment that names every column', async () => {
+    for (const head of ['# y x z\n# Station elevation\n', '# Station elevation\n# y x z\n']) {
+      const cloud = await open('a.xyz', `${head}${NORTH_FIRST}`);
+      expect(points(cloud)).toEqual(EAST_FIRST);
+      expect(warnings(cloud)).toBe('');
+    }
+  });
+});
+
 describe('a first record under a comment of names', () => {
   const rows = '4 5 6 floor\n7 8 9 roof\n';
   it('is read when a comma stands in its remark', async () => {

@@ -51,7 +51,7 @@ const NAMED: Readonly<Record<string, string>> = {
   x: 'x', easting: 'x', east: 'x', e: 'x', lon: 'x', longitude: 'x', long: 'x', lng: 'x',
   y: 'y', northing: 'y', north: 'y', n: 'y', lat: 'y', latitude: 'y',
   z: 'z', elevation: 'z', height: 'z', altitude: 'z', elev: 'z', alt: 'z', h: 'z', up: 'z',
-  i: 'intensity', intensity: 'intensity', r: 'r', g: 'g', b: 'b', red: 'r', green: 'g', blue: 'b',
+  i: 'intensity', intensity: 'intensity', reflectance: 'intensity', reflectivity: 'intensity', amplitude: 'intensity', r: 'r', g: 'g', b: 'b', red: 'r', green: 'g', blue: 'b',
   id: 'other', pointid: 'other', point: 'other', pt: 'other', number: 'other', no: 'other', nr: 'other', index: 'other',
   time: 'other', gpstime: 'other', class: 'other', classification: 'other',
 };
@@ -95,6 +95,31 @@ function compareNames(names: readonly string[], cols: number): 'agrees' | 'diffe
   const inOrder = fits([...new Set(meant.filter((m) => m !== undefined))]);
   if (!inOrder && (axesFirst || (exact && unknown < 2))) return 'differs';
   return exact || unknown < 2 ? 'unclear' : 'agrees';
+}
+
+/** True when a line of names holds column names only. */
+function namesOnly(names: readonly string[]): boolean {
+  return names.every((name) => meaningOf(name) !== undefined);
+}
+
+/** Most lines of names above the data that are compared with the order of a PTS row. */
+const MAX_NAME_LINES = 16;
+
+/** A value as a record holds it: a number, or a word that stands for one. */
+function isValue(field: string): boolean {
+  return Number.isFinite(Number(field)) || /^[+-]?(?:nan|inf|infinity)$/i.test(field);
+}
+
+/**
+ * Whether a line above the first point that holds a number is a record whose
+ * x, y or z cannot be read, or a title such as `Site A 2023`. A line that
+ * starts with a value or a mark (`-`) and holds a second number is a record.
+ * One with a single number, or one word and then only values, is a record if it
+ * has as many fields as the first point (`same-width`).
+ */
+function damagedRecord(tok: readonly string[]): 'yes' | 'same-width' | 'no' {
+  if (/^\p{L}/u.test(tok[0]!) && !isValue(tok[0]!)) return tok.slice(1).every(isValue) ? 'same-width' : 'no';
+  return tok.filter((t) => Number.isFinite(Number(t))).length > 1 ? 'yes' : 'same-width';
 }
 
 /** The columns a PTS row of this width holds, in order. */
@@ -154,8 +179,8 @@ function loadPtsSync(
   // The value of that count line, kept only to reconcile against the decoded
   // total — a decoded count short of it is the fingerprint of a truncated file.
   let declaredCount: number | undefined;
-  // The last line before the data that names x, y and z.
-  let names: string[] | null = null;
+  // The lines before the data that name x, y and z, the last one at the end.
+  const names: string[][] = [];
   let namesNote: string | undefined;
   // The number of columns in the first data line.
   let columnCount = 0;
@@ -179,13 +204,18 @@ function loadPtsSync(
   };
   // Lines with a number in them whose x, y or z is not one.
   let unreadable = 0;
+  // The lines above the first point that are records only if they have as many fields as it, by that number.
+  const early = new Map<number, number>();
 
   readTextLines(
     buffer,
     (raw) => {
       const line = raw.trim();
       if (line === '') return;
-      if (!layoutDecided) names = namesOnLine(line) ?? names;
+      if (!layoutDecided) {
+        const named = namesOnLine(line);
+        if (named && names.push(named) > MAX_NAME_LINES) names.shift();
+      }
       if (line.startsWith('#')) {
         const later = layoutDecided ? namesOnLine(line) : null;
         if (later) checkNames(later);
@@ -207,7 +237,11 @@ function loadPtsSync(
       const z = Number(tok[2]);
       // A non-numeric line (a stray header, a comment without `#`) is skipped.
       if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
-        if (tok.length >= 3 && tok.some((t) => Number.isFinite(Number(t)))) unreadable++;
+        if (tok.length >= 3 && tok.some((t) => Number.isFinite(Number(t)))) {
+          const record = layoutDecided ? 'yes' : damagedRecord(tok);
+          if (record === 'yes') unreadable++;
+          else if (record === 'same-width') early.set(tok.length, (early.get(tok.length) ?? 0) + 1);
+        }
         const later = layoutDecided ? namesOnLine(line) : null;
         if (later) checkNames(later);
         return;
@@ -217,7 +251,12 @@ function loadPtsSync(
         layoutDecided = true;
         const cols = tok.length;
         columnCount = cols;
-        if (names) checkNames(names);
+        unreadable += early.get(cols) ?? 0;
+        // The last line of names is the header. One above it in another order is refused as well, unless the
+        // last holds column names only, as the words of a later line of prose can be x, y and z in order.
+        const last = names.pop();
+        if (last) checkNames(last);
+        if (last && !namesOnly(last)) for (const other of names) if (compareNames(other, cols) === 'differs') checkNames(other);
         hasIntensity = cols === 4 || cols >= 7;
         hasColor = cols === 6 || cols >= 7;
         colorIndex = hasIntensity ? 4 : 3;

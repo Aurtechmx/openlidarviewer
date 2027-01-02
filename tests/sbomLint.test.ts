@@ -120,6 +120,20 @@ describe('lint:sbom', () => {
     expect(problems.some((p) => p.includes('three') && p.includes('0.999.0'))).toBe(true);
   });
 
+  it('fails when DEPENDENCIES.md states other component counts than the SBOM holds', () => {
+    const DEPS = 'docs/project/DEPENDENCIES.md';
+    const withDeps = (edit: (text: string) => string | null) => (p: string): string | null => (p === DEPS ? edit(realRead(DEPS)!) : realRead(p));
+    const { components } = JSON.parse(realRead('sbom.json')!) as { components: Array<{ components?: unknown[] }> };
+    const nested = components.reduce((n, c) => n + (c.components?.length ?? 0), 0);
+    const holds = `sbom.json holds ${components.length} components and ${nested} nested`;
+    const counts = /\d+ components besides the root and \d+ nested in them/;
+    expect(realRead(DEPS)).toMatch(counts);
+    expect(problemsFor(withDeps((t) => t.replace(counts, `${components.length - 1} components besides the root and ${nested} nested in them`)))).toEqual([expect.stringContaining(holds)]);
+    expect(problemsFor(withDeps((t) => t.replace(counts, `${components.length} components besides the root and ${nested + 1} nested in them`)))).toEqual([expect.stringContaining(holds)]);
+    expect(problemsFor(withDeps((t) => t.replace(counts, 'many components')))).toEqual([expect.stringContaining(holds)]);
+    expect(problemsFor(withDeps(() => null))).toEqual([expect.stringContaining('DEPENDENCIES.md is missing')]);
+  });
+
   it('fails on a superseded root version', () => {
     const problems = problemsFor(
       withSbom((s) => {

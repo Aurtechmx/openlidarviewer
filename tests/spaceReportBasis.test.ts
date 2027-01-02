@@ -16,12 +16,14 @@ import type { ExportLocale } from '../src/i18n/exportLocale';
 import { SPACE_REPORT_TEXT } from '../src/i18n/deliverables/spaceReport';
 import { fill } from '../src/i18n/message';
 import { grouped } from '../src/i18n/numberStyle';
+import { loadPtx } from '../src/io/loadPtx';
+import { truncationOf, truncationText } from '../src/io/truncation';
 import { buildSpaceReportPdf, type SpaceReportPdfInput } from '../src/render/measure/spaceReportPdf';
 import { objectMetrics } from '../src/terrain/objectMetrics';
 import { clipBasisText } from '../src/terrain/export/analysedBasis';
 import { extractFloorPlan } from '../src/terrain/space/floorplan/extractFloorPlan';
 import { floorPlanSvg } from '../src/terrain/space/floorplan/floorPlanSvg';
-import { clipBasisLine, type ScanBasis } from '../src/terrain/space/scanBasis';
+import { clipBasisLine, planBasisLines, type ScanBasis } from '../src/terrain/space/scanBasis';
 import { spaceMetrics, type SpaceMetricsParams } from '../src/terrain/spaceMetrics';
 
 type Point = readonly [number, number, number];
@@ -165,6 +167,70 @@ describe('what a plan and a report were made from', () => {
     }
   });
 
+  it.each(LOCALES)('names each cut file of several scans in $lang', async (locale) => {
+    const t = SPACE_REPORT_TEXT[locale.lang];
+    const n = (v: number): string => grouped(locale.numberStyle, v);
+    const combinedWith = ['Garage', 'Attic'];
+    const truncations = [
+      { name: 'House', truncation },
+      { name: 'Attic', truncation: { read: 100, declared: 3000, lowCount: true, atLeast: true } },
+    ];
+    const line = (name: string, read: number, declared: string): string =>
+      plain(fill(t.coverageLine, { coverage: `${fill(t.truncated, { read: n(read), declared })} (${name})` }));
+    const sheet = svgText(floorPlanSvg(plan, { basis: { basename: 'House', combinedWith, truncations }, locale }));
+    const input: SpaceReportPdfInput = { space, floorPlan: plan, name: 'House', combinedWith, truncations, locale };
+    const light = oneLine((await extractTextOps(await buildSpaceReportPdf(input, { style: 'light' }))).map((o) => o.text));
+    for (const text of [sheet, await pdfText(input), light]) {
+      expect(text).toContain(line('House', 40000, n(90000)));
+      expect(text).toContain(line('Attic', 100, `${n(3000)}+`));
+      expect(text).not.toContain('(Garage)');
+    }
+  });
+
+  it('gives each cut file of several scans a line of its own', () => {
+    const basis: ScanBasis = { basename: 'House', combinedWith: ['Attic'], truncations: [{ name: 'House', truncation }, { name: 'Attic', truncation: { read: 5, declared: 9 } }] };
+    expect(planBasisLines(basis, plan)).toEqual([
+      'House, combined with Attic.',
+      'Truncated: 40,000 of 90,000 points read (House). Figures are from the points read.',
+      'Truncated: 5 of 9 points read (Attic). Figures are from the points read.',
+    ]);
+  });
+
+  describe('a file cut inside a block header', () => {
+    const headerCut = { read: 2000, declared: 2000, headerCut: true };
+    const WORDS: Record<string, string> = {
+      en: 'Truncated: {n} points read before an incomplete block header',
+      es: 'Truncado: {n} puntos leídos antes de un encabezado de bloque incompleto',
+      pt: 'Truncado: {n} pontos lidos antes de um cabeçalho de bloco incompleto',
+      fr: 'Tronqué : {n} points lus avant un en-tête de bloc incomplet',
+      de: 'Abgeschnitten: {n} Punkte vor einem unvollständigen Blockkopf gelesen',
+    };
+
+    it.each(LOCALES)('is said in both files in the words of the panel in $lang', async (locale) => {
+      const words = plain(fill(WORDS[locale.lang], { n: grouped(locale.numberStyle, 2000) }));
+      if (locale.lang === 'en') expect(words).toBe(truncationText(headerCut));
+      const line = plain(fill(SPACE_REPORT_TEXT[locale.lang].coverageLine, { coverage: words }));
+      const named = plain(fill(SPACE_REPORT_TEXT[locale.lang].coverageLine, { coverage: `${words} (Attic)` }));
+      const truncations = [{ name: 'Attic', truncation: headerCut }];
+      for (const [cut, want] of [[{ truncation: headerCut }, line], [{ combinedWith: ['Attic'], truncations }, named]] as const) {
+        expect(svgText(floorPlanSvg(plan, { basis: { basename: 'House', ...cut }, locale }))).toContain(want);
+        expect(await pdfText({ space, floorPlan: plan, name: 'House', ...cut, locale })).toContain(want);
+      }
+    });
+
+    it('is read from a file, and a later short block keeps its counts', async () => {
+      const head = `1\n2000\n${'0 0 0\n1 0 0\n0 1 0\n0 0 1\n'}${'1 0 0 0\n0 1 0 0\n0 0 1 0\n0 0 0 1\n'}`;
+      const rows = Array.from({ length: 2000 }, (_, i) => `${i % 50} ${Math.floor(i / 50)} 1 0.5\n`);
+      const cloudOf = async (text: string) => truncationOf(await loadPtx(new TextEncoder().encode(text).buffer, 'two.ptx'))!;
+      expect(planBasisLines({ truncation: await cloudOf(`${head}${rows.join('')}50\n`) }, plan)).toEqual([
+        'Truncated: 2,000 points read before an incomplete block header. Figures are from the points read.',
+      ]);
+      expect(planBasisLines({ truncation: await cloudOf(`${head}${rows.slice(0, 1000).join('')}`) }, plan)).toEqual([
+        'Truncated: 1,000 of 2,000 points read. Figures are from the points read.',
+      ]);
+    });
+  });
+
   it('adds nothing for one whole scan', () => {
     const date = { dateText: '2027-01-02' };
     const whole: ScanBasis = { basename: 'House', space };
@@ -185,6 +251,7 @@ describe('what a plan and a report were made from', () => {
     expect(sheet).toContain('Preliminary:');
     const report = main.slice(main.indexOf('await buildSpaceReportPdf({'), main.indexOf('{ style: sheetStyle() });'));
     expect(report).toContain('clip: ctx.clip,');
+    expect(report).toMatch(/\btruncation: ctx\.truncation, truncations: ctx\.truncations,/);
   });
 });
 

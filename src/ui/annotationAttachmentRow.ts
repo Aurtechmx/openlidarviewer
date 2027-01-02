@@ -14,7 +14,8 @@ export interface AttachmentRowSource {
   readonly add: (file: File) => Promise<AttachmentRef | string>;
   /** Whether the file's bytes are held in this session. */
   readonly held: (ref: AttachmentRef) => boolean;
-  readonly open: (ref: AttachmentRef) => void;
+  /** Open the file. The answer is null, or a sentence saying why it did not open. */
+  readonly open: (ref: AttachmentRef) => Promise<string | null>;
 }
 
 /** What a listed file whose bytes are gone says, on hover and when clicked. */
@@ -51,6 +52,11 @@ export function buildAttachmentRow(onChange: () => void, onBusy: (busy: boolean)
     input,
   ]);
 
+  const say = (message: string): void => {
+    note.textContent = message;
+    note.hidden = false;
+  };
+
   const render = (): void => {
     items.replaceChildren(
       ...list.map((ref) => {
@@ -58,12 +64,14 @@ export function buildAttachmentRow(onChange: () => void, onBusy: (busy: boolean)
         const name = el('button', { className: 'olv-anno-attach-name', text: held ? ref.name : `${ref.name} (not held)`, title: held ? `Open ${ref.name}` : notHeldMessage(ref.name) });
         name.type = 'button';
         name.addEventListener('click', () => {
-          if (source?.held(ref)) {
-            source.open(ref);
+          const from = source;
+          if (from?.held(ref)) {
+            void from.open(ref).then((refused) => {
+              if (refused !== null && source === from) say(refused);
+            });
             return;
           }
-          note.textContent = notHeldMessage(ref.name);
-          note.hidden = false;
+          say(notHeldMessage(ref.name));
         });
         const remove = el('button', { className: 'olv-anno-attach-remove', text: '×', title: `Remove ${ref.name} from this annotation` });
         remove.type = 'button';

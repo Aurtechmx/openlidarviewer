@@ -189,11 +189,17 @@ async function buildTerrainReportPdfStyled(
   // ── Title + subtitle ─────────────────────────────────────────────────────
   text(content.subtitle, M, y - 12, 11, bold, DIM);
   y -= 18;
-  // A long scan name shrinks to the page width rather than running off it.
+  // A long scan name shrinks to the page width, and at the smallest size goes
+  // on the next line.
   const titleW = PW - 2 * M;
   let titleSize = 20;
   while (titleSize > 11 && bold.widthOfTextAtSize(safe(content.title), titleSize) > titleW) titleSize -= 1;
-  text(content.title, M, y - 18, titleSize, bold, INK);
+  const titleLines = bold.widthOfTextAtSize(safe(content.title), titleSize) > titleW
+    ? wrapReportField(content.title, bold, titleSize, titleW, false) : [content.title];
+  titleLines.forEach((line, i) => {
+    if (i > 0) { y -= 14; ensure(26); }
+    text(line, M, y - 18, titleSize, bold, INK);
+  });
   y -= 26;
   page.drawLine({ start: { x: M, y }, end: { x: PW - M, y }, thickness: 1, color: FRAME });
   y -= 20;

@@ -145,11 +145,20 @@ test.describe('on a phone', () => {
   });
 });
 
-test('a Y-up room opens Y up without a notice', async ({ page }) => {
+test('a Y-up room opens Y up, and the notice offers Z', async ({ page }) => {
   await gotoSettled(page, '/?test=1');
   await open(page, roomPly('y'), 'room-y.ply');
+  const notice = page.getByRole('status').filter({ hasText: 'Up axis read from the points: Y.' });
+  await expect(notice.getByRole('button', { name: 'Use Z up' })).toBeVisible();
   expect(await upAxis(page)).toEqual(Y_UP);
-  await expect(await axisPicker(page)).toHaveValue('');
+  const picker = await axisPicker(page);
+  await expect(picker).toHaveValue('');
   await expect(page.locator('.olv-crs-up option').first()).toHaveText('From the points: Y up');
-  await expect(page.getByText('Up axis read from the points')).toHaveCount(0);
+
+  // The section is drawn again by the pick, and the menu keeps the keyboard.
+  await picker.focus();
+  await picker.selectOption('z');
+  await expect.poll(() => upAxis(page)).toEqual(Z_UP);
+  await expect(picker).toHaveValue('z');
+  await expect(picker).toBeFocused();
 });

@@ -918,10 +918,17 @@ export class AnnotationController {
         }
       },
       held: (ref) => this.attachments.has(ref),
-      open: (ref) => {
+      open: async (ref) => {
         const blob = this.attachments.get(ref);
-        if (!blob) return;
-        void loadAttachmentViewer().then((m) => m.openAttachmentBlob(ref.name, ref.mediaType, blob), () => this._setHint(`${ref.name} could not be opened.`));
+        const firstBytes = this.attachments.head(ref);
+        if (!blob || !firstBytes) return null;
+        try {
+          const [viewer, head] = await Promise.all([loadAttachmentViewer(), firstBytes]);
+          viewer.openAttachmentBlob(ref.name, ref.mediaType, blob, head);
+          return null;
+        } catch (e) {
+          return e instanceof AttachmentRefusal ? e.message : `${ref.name} could not be opened.`;
+        }
       },
     };
   }

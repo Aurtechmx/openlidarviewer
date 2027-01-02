@@ -82,6 +82,24 @@ describe('main.ts wires the space report geometry port', () => {
     expect(evalPort(port('ownSource', 'gatherKey'), viewer, null)()).toBeNull();
   });
 
+  it('truncation is that of the scan asked for, loaded or streamed', () => {
+    const cut = { read: 400, declared: 90_000 }, low = { read: 100, declared: 300, lowCount: true };
+    const expr = /\btruncation: (\(.*?\) => .+),\n/.exec(call)![1]!;
+    const truncationWith = (streamed: object | undefined): ((id: string) => unknown) =>
+      // eslint-disable-next-line @typescript-eslint/no-implied-eval
+      new Function('viewer', 'scans', `return ${expr};`)({
+        getCloud: (id: string) => ({ west: { metadata: { truncation: cut } }, east: { metadata: {} } } as Record<string, object>)[id],
+        streamingCloud: streamed ? { id: 'disk', ...streamed } : null,
+      }, { activeCloud: () => null }) as (id: string) => unknown;
+    const port = truncationWith({ truncation: low });
+    expect(port('west')).toBe(cut);
+    expect(port('east')).toBeNull();
+    expect(port('disk')).toBe(low);
+    expect(port('gone')).toBeNull();
+    // A stream of a whole file, one that compares no counts, and no stream at all.
+    expect([{ truncation: null }, {}, undefined].map((s) => truncationWith(s)('disk'))).toEqual([null, null, null]);
+  });
+
   it('an active scan change asks the coordinator to measure the report again', () => {
     expect(main).toMatch(/scans\.onActiveChange\(\(\) => \{[^}]*routeCoordinator\.remeasureForClip\(\);/);
   });

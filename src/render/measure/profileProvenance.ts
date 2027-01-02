@@ -326,8 +326,8 @@ export function buildProfileProvenance(input: ProfileProvenanceInput): ProfilePr
       contributed: acceptedCount > 0,
       residency:
         s.streaming === true && s.coverage != null ? streamingIsComplete(s.coverage) : null,
-      ...(s.streaming !== true && s.truncation && s.truncation.read < s.truncation.declared
-        ? { truncation: { read: s.truncation.read, declared: s.truncation.declared, ...(s.truncation.atLeast ? { atLeast: true } : {}) } }
+      ...(s.streaming !== true && s.truncation && (s.truncation.read < s.truncation.declared || s.truncation.headerCut)
+        ? { truncation: { read: s.truncation.read, declared: s.truncation.declared, ...(s.truncation.headerCut ? { headerCut: true } : {}), ...(s.truncation.atLeast ? { atLeast: true } : {}) } }
         : {}),
     };
   });

@@ -17,7 +17,7 @@
  * steps are exported for `rasterWindow.ts`, which reads windows of an image over
  * any range source; both paths run the same code.
  */
-import { crsFromGeoTiff, type CrsInfo } from './crs';
+import { crsFromGeoTiff, trimFieldText, type CrsInfo } from './crs';
 import { FLOAT32_MAX, shortensFloat32Max } from './float32Limit';
 
 export class GeoTiffError extends Error {
@@ -502,7 +502,7 @@ function declarationsOf(all: readonly ImageIfd[], le: boolean): TiffDeclarations
   const { ifd } = all[0]!;
   const text = (tag: number): string | null => {
     const e = ifd.get(tag);
-    return e ? new TextDecoder().decode(e.bytes).replace(/\0+$/, '').trim() : null;
+    return e ? trimFieldText(new TextDecoder().decode(e.bytes)) : null;
   };
   const reduced = (num(ifd, T.NewSubfileType, le, 0) & 1) !== 0;
   return {
@@ -534,7 +534,7 @@ function infoOf({ le, big }: Layout, all: readonly ImageIfd[]): GeoTiffInfo {
     }
   }
   const nd = ifd.get(T.GdalNoData);
-  const noData = nd ? noDataNumber(new TextDecoder().decode(nd.bytes).replace(/\0+$/, '').trim()) : null;
+  const noData = nd ? noDataNumber(trimFieldText(new TextDecoder().decode(nd.bytes))) : null;
   const transform = transformOf(ifd, le);
   const overviews = all.filter((i) => i.kind === 'overview' && i.width < main.width).sort((a, b) => b.width - a.width);
   return {

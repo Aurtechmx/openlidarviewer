@@ -36,7 +36,7 @@ import { derivedSupportText } from '../render/class/classifyCopy';
 import { producerClassesEditedInViewer, type ClassOriginFacts } from '../model/PointCloud';
 import { CLASSES_EDITED_IN_VIEWER_LABEL } from '../export/clearedClassNote';
 import { areaWords, RESIDENT_SET_REASON, type BasisHold } from '../terrain/export/analysedBasis';
-import { truncationOf } from '../io/truncation';
+import { truncationOf, type Truncation } from '../io/truncation';
 
 /** Surface-quality / fitness tier, mirroring terrainAssessment's axis. */
 export type FitnessTier = 'Good' | 'Preview' | 'Limited' | 'Blocked' | 'Unknown';
@@ -229,6 +229,8 @@ export type StreamCounts = {
   readonly residentPointCount: number;
   readonly sourcePointCount: number | null;
   readonly octree: { readonly isComplete: boolean };
+  /** Set when the stream's file was not read whole (`StreamingSource.truncation`). */
+  readonly truncation?: Truncation | null;
 };
 
 /**
@@ -301,7 +303,7 @@ export function storyCoverageFields(
   const complete = !activeCloud && coverageMode === 'resident-only' && streamFullyLoaded(stream);
   // The summary files a truncated file under 'sampled' (or 'display-sample'
   // when also reduced for display); the cloud itself says it is truncated.
-  const truncated = activeCloud ? truncationOf(activeCloud as Parameters<typeof truncationOf>[0]) !== null : false;
+  const truncated = activeCloud ? truncationOf(activeCloud as Parameters<typeof truncationOf>[0]) !== null : !!stream?.truncation;
   return { coverageMode, ...(complete ? { streamComplete: true } : {}), ...(truncated ? { coverageTruncated: true } : {}) };
 }
 
@@ -604,8 +606,8 @@ export function buildExportHealth(i: ScanStoryInputs): ExportHealth {
   // Scope — what slice of the cloud the figures describe.
   let scope: { value: string; tier: HealthTier };
   const truncated = truncatedScan(i);
-  // A clipped full-resolution read of a stream: the point export holds every point in the box.
-  const pointFullRead = !truncated && i.coverageMode === 'resident-only' && !i.streamComplete
+  // A clipped full-resolution read of a stream: the point export holds every point in the box, unless the file was not read whole.
+  const pointFullRead = i.coverageTruncated !== true && i.coverageMode === 'resident-only' && !i.streamComplete
     && i.pointExportFullRead === true && i.terrainBasisHold !== 'area';
   if (truncated) {
     scope = { value: i.coverageMode === 'display-sample' ? TRUNCATED_DISPLAY_SAMPLE : 'Truncated file', tier: 'caution' };

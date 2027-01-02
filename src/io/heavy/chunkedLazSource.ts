@@ -29,13 +29,14 @@ import { lasOriginFor } from '../lasDataOrigin';
 import { lazRecord0 } from './lazRecord0';
 import type { RangeSource } from '../range/RangeSource';
 import { parseLasHeader, type LasHeader } from '../lasHeader';
+import type { Truncation } from '../truncation';
 import {
   decodeContext,
   finalizeRawColors,
   type DecodeContext,
 } from '../lasDecodeShared';
 import { getLazPerf } from '../lazDecode';
-import { lazRecordsPastCount, readLazChunkTable, type LazChunkRange } from './lazChunkTable';
+import { lazRecordsPastCount, MAX_HEAD_BYTES, readLazChunkTable, type LazChunkRange } from './lazChunkTable';
 import {
   MAX_DECODED_ALLOCATION_BYTES,
   MAX_DECODE_PEAK_BYTES,
@@ -186,6 +187,8 @@ export interface ChunkedLazSource {
   readonly marks: TileMarks;
   /** What the load says about the header. */
   readonly headerWarning?: string;
+  /** Set when the header declares fewer points than the file holds. */
+  readonly truncation?: Truncation;
 }
 
 /**
@@ -225,7 +228,7 @@ export async function openChunkedLazSource(
   // The whole-file loader's origin rule: the floored header minimum, or the
   // floored record 0 when the header bounds do not enclose it.
   const choice = lasOriginFor(header, await lazRecord0(range, header, probe, options.signal));
-  const past = await lazRecordsPastCount(header, await range.readRange(0, Math.min(size, header.offsetToPointData), options.signal), range, options.signal);
+  const past = await lazRecordsPastCount(header, await range.readRange(0, Math.min(size, header.offsetToPointData, MAX_HEAD_BYTES), options.signal), range, options.signal);
   const origin: [number, number, number] = options.origin ?? choice.origin;
   const ctx = decodeContext(header, origin);
   const schema = tileSchemaForHeader(header.pointFormat, ctx);
@@ -294,7 +297,7 @@ export async function openChunkedLazSource(
     },
   };
 
-  return { source, schema, recordBytes, pointCount: header.pointCount, origin, header, marks, headerWarning: [choice.warning, past?.warning].filter(Boolean).join(' ') || undefined };
+  return { source, schema, recordBytes, pointCount: header.pointCount, origin, header, marks, headerWarning: [choice.warning, past?.warning].filter(Boolean).join(' ') || undefined, truncation: past?.truncation };
 }
 
 /** Decode one chunk out of the already-read window span into a packed batch. */

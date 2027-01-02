@@ -142,6 +142,18 @@ function referencedVertices(records: ObjRecords, parsed: ArrayLike<number>): Flo
   return out;
 }
 
+/** How many vertices the records name, each counted once. A reference below 0 names none. */
+function usedVertices({ vertices, refs }: ObjRecords): number {
+  const seen = new Uint8Array(vertices.length / 3);
+  let used = 0;
+  for (const r of refs) {
+    if (r < 0 || seen[r]) continue;
+    seen[r] = 1;
+    used++;
+  }
+  return used;
+}
+
 /**
  * Per-point colour bytes and the colour-unavailable mask for `order` (vertex
  * index per point, -1 for none), or null when the file carries no colour.
@@ -219,8 +231,8 @@ export async function loadObj(buffer: ArrayBuffer, name = 'cloud.obj'): Promise<
   const colour = resolved ? pointColours(records.colours, order) : null;
 
   // A file can hold loose vertices beside its faces, as a scan with a few drawn surfaces does.
-  const used = new Set(meshPositions.length > 0 ? records.refs : []);
-  const loose = used.size > 0 ? records.vertices.length / 3 - used.size : 0;
+  const used = meshPositions.length > 0 ? usedVertices(records) : 0;
+  const loose = used > 0 ? records.vertices.length / 3 - used : 0;
   const unused = loose > 0
     ? `${loose.toLocaleString('en-US')} of ${(records.vertices.length / 3).toLocaleString('en-US')} vertices belong to no face, line or point record and were not read. `
       + 'To open them all, remove those records from the file.'

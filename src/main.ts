@@ -32,7 +32,7 @@ import { actionsForLayout, findDuplicateIds, type Action } from './ui/actionRegi
 import { runSceneTool, type SceneTool } from './app/toggleTool';
 import type { SessionIoDeps } from './app/sessionIo';
 import type { SessionSnapshotDeps } from './app/sessionSnapshot';
-import { openScan, clearPendingSessionRestore, heldSessionClassChanges, heldSessionClip, heldSessionColours, heldSessionWork, heldWorkRecovery, pendingSessionWaits, sceneIsWhole, sessionSaveRefusal, snapshotRefusal, sourceDigestReady, type OpenScanDeps } from './app/openScan';
+import { openScan, clearPendingSessionRestore, forgetSessionUpAxes, heldSessionClassChanges, heldSessionClip, heldSessionColours, heldSessionWork, heldWorkRecovery, pendingSessionWaits, sceneIsWhole, sessionSaveRefusal, snapshotRefusal, sourceDigestReady, type OpenScanDeps } from './app/openScan';
 import { compareLoadedLayers as runCompareLoadedLayers, compareSuggestionAllowed, refreshCompareRefusal } from './app/compareExport';
 import {
   openStreamingCopc as runOpenStreamingCopc,
@@ -1948,7 +1948,7 @@ function newObjectPanel(
       softwareVersion: __APP_VERSION__,
       metricVersion: TERRAIN_METRIC_VERSION,
       generatedAt: new Date(),
-      unitToMetres: ctx.unitToMetres, coverageNote: ctx.coverageNote, truncation: ctx.truncation, clip: ctx.clip,
+      unitToMetres: ctx.unitToMetres, coverageNote: ctx.coverageNote, truncation: ctx.truncation, truncations: ctx.truncations, clip: ctx.clip,
       floorPlan, planNeedsLevel: ctx.spaceKind === 'interior' && objectPanel.floorPlanNeedsLevel(),
       // The embedded plan's dimension line follows the live measurement unit
       // system, exactly like the standalone SVG sheet below; the language is the one chosen beside the button.
@@ -2235,7 +2235,7 @@ const exportPanel = new ExportPanel({
   // Pending = a streaming cloud is attached but its export frontier is still
   // empty. Read the allocation-free frontier count rather than materialising a
   // snapshot just to test it for null.
-  isStreamingPending: () => viewer?.streamingCloud != null && viewer.exportFrontierPointTotal() === 0, editableCopy, streamCrop: { sourceTotal: () => (viewer && viewer.clouds().length === 0 && ((viewer.streamingCloud?.kind === 'copc' && viewer.streamingDecoder) || streamedFileHeld(viewer.streamingCloud)) ? viewer.streamingCloud!.sourcePointCount : null), wholeFile: () => viewer?.streamingCloud?.kind === 'tiles', read: (c, signal, progress) => loadStreamCropExport().then((m) => (viewer?.streamingCloud?.kind === 'tiles' ? m.readStreamFileCrop : m.readStreamCrop)(viewer, c, signal, progress)) }, // full resolution of a streamed COPC inside the clip box, or of a LAS or LAZ streamed from disk read again from its file (app/streamCropExport.ts)
+  isStreamingPending: () => viewer?.streamingCloud != null && viewer.exportFrontierPointTotal() === 0, editableCopy, streamCrop: { sourceTotal: () => (viewer && viewer.clouds().length === 0 && ((viewer.streamingCloud?.kind === 'copc' && viewer.streamingDecoder) || streamedFileHeld(viewer.streamingCloud)) ? viewer.streamingCloud!.sourcePointCount : null), wholeFile: () => viewer?.streamingCloud?.kind === 'tiles', truncation: () => viewer?.streamingCloud?.truncation ?? null, read: (c, signal, progress) => loadStreamCropExport().then((m) => (viewer?.streamingCloud?.kind === 'tiles' ? m.readStreamFileCrop : m.readStreamCrop)(viewer, c, signal, progress)) }, // full resolution of a streamed COPC inside the clip box, or of a LAS or LAZ streamed from disk read again from its file (app/streamCropExport.ts)
   getActiveClip: () => viewer.getClip(), getActiveClipOffset: () => (scans.activeId ? viewer.layerProjectOffset(scans.activeId) : null), getActiveScanId: () => scans.activeExportTargetId(), typedCodeScan: () => typedCodeScan(scans.activeExportTargetId(), viewer?.streamingCloud), runAction: (id) => ensureActionRegistry().then((r) => r.find((a) => a.id === id)?.run()),
   ...exportLayerHooks({ scans: { get activeId() { return scans.activeId; }, setActive: activateLayer }, viewer: () => viewer, sourceFiles: sourceFileById, reduced: reducedById, reopen: handleFile, removeLayer: removeCloud, notify: showLassoToast, findingsRevision: (id) => exportPanel.findingsLedger()?.revisionFor(id) ?? 0, inCompare: (id) => inspector.compareDifference.involves(id), handOver: (from, to) => handOverLayer({ viewer, identity: runtime.layerIdentity, views: viewBookmarks.savedViews, showToast: showLassoToast }, from, to, inspector) }),
   hasClassEdits: () => activeScanHasClassEdits(scans.activeId, viewer), classRevision: () => (scans.activeId ? viewer?.classificationEpoch(scans.activeId) ?? 0 : 0), pointExportRefusal: () => pointExportRefusalOf(viewer?.streamingCloud, scans.activeId),
@@ -2359,7 +2359,7 @@ const routeCoordinator = createScanRouteCoordinator({
   frame: {
     ...routeUnitFrame(() => crsService.context(), () => crsService.current()),
     exportTargetId: () => scans.activeExportTargetId(), crsRevision: () => crsService.crsRevision(), clipKey: () => terrainRunner.clipKey(),
-    basename: activeScanName, layerName: (id) => ((n) => (n ? baseName(n) : null))(viewer.getCloud(id)?.name ?? (viewer.streamingCloud?.id === id ? viewer.streamingCloud.name : null)), truncation: () => scans.activeCloud()?.metadata?.truncation ?? null,
+    basename: activeScanName, layerName: (id) => ((n) => (n ? baseName(n) : null))(viewer.getCloud(id)?.name ?? (viewer.streamingCloud?.id === id ? viewer.streamingCloud.name : null)), truncation: (id) => viewer.getCloud(id)?.metadata?.truncation ?? (viewer.streamingCloud?.id === id ? viewer.streamingCloud.truncation : null) ?? null,
   },
   verdict: {
     get: () => captureProvenance.verdict(scans.activeId),
@@ -3492,7 +3492,7 @@ function retireSceneState(): void {
   clipPanel.setVisible(false); clipFlow.reset(); // hiding the clip panel also clears the active clip
   viewer.setElevationFilter(undefined); inspector.setElevationExtent(null); activeElevFilter = null;
   viewer.setIntensityFilter(undefined); inspector.setIntensityExtent(null); activeIntenFilter = null;
-  visuals.resetStreamingFilterSeed(); clearJobDetails(); flightPathModule.removeFlightPath(); // neither may reach the next sheet or session
+  visuals.resetStreamingFilterSeed(); clearJobDetails(); flightPathModule.removeFlightPath(); forgetSessionUpAxes(); // none of them may reach the next sheet or session
 }
 function resetToEmptyState(): void {
   lastCloudName = 'contours'; analyseProfileVisibility.clear(); viewer.setMeasureMode(false); // drop the saved Analyse state first: turning a tool off must not bring it back

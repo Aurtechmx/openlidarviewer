@@ -3,7 +3,8 @@
  * whole-file SHA-256 of the scan. Pressed before it is computed they wait for
  * it with the line and the Cancel that Save session shows. A Cancel writes the
  * file with the checksum recorded as not computed, and a second press during
- * the wait writes no second file.
+ * the wait writes no second file. The exports, Save session and the background
+ * hash of one file share one hash, and a Cancel ends the wait that shows it.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installBusyScanDom, Node0 } from './helpers/busyScanDom';
@@ -17,9 +18,13 @@ vi.mock('../src/lazyChunks', async (importActual) => ({
 import { ALREADY_WAITING, waitForExportSource } from '../src/app/exportSourceWait';
 import { exportSiteKml, type KmlActionDeps } from '../src/app/kmlActions';
 import { exportFindingsReport, exportMeasurementIntegrityReport, exportMeasurementsFile, type MeasurementExportActionDeps } from '../src/app/measurementExportActions';
+import { hashForSave } from '../src/app/sessionSourceGate';
 import { saveSnapshot, type SnapshotActionDeps } from '../src/app/snapshotAction';
+import { prefetchDigestWhenIdle } from '../src/app/sourceDigestPrefetch';
+import { sourceDigestOf } from '../src/export/exportDigests';
+import { terrainExportDigests } from '../src/export/terrainExportDigests';
 import type { ResolvedCrs } from '../src/geo/CoordinateTypes';
-import { rememberCloudFile } from '../src/io/sourceFiles';
+import { knownSourceSha256, rememberCloudFile, sourceDigestFailed } from '../src/io/sourceFiles';
 import { loadKmlExport, loadMeasurementExport, loadMeasurementReport, loadSessionSourceGate } from '../src/lazyChunks';
 import type { ReportFinding } from '../src/render/measure/reportManifest';
 import { DropZone } from '../src/ui/DropZone';
@@ -77,7 +82,7 @@ function page() {
     download: (blob: Blob, name: string) => { void blob.arrayBuffer().then((b) => files.push({ name, text: Buffer.from(b).toString('latin1') })); },
   } as unknown as SnapshotActionDeps;
   return {
-    zone, cancel, files, said,
+    key, zone, cancel, files, said,
     seen: () => (toast.cls.has('olv-hidden') ? null : `${toast.find('olv-toast-text')[0]!.textContent}${cancel.cls.has('olv-hidden') ? '' : ` [${cancel.textContent}]`}`),
     press: {
       'Site KML': () => exportSiteKml(kml),
@@ -174,6 +179,97 @@ describe('an export pressed before the checksum of its source is computed', () =
     await pass(20);
     expect(p.files.length).toBeGreaterThan(0);
     expect(task).not.toHaveBeenCalled();
+  });
+});
+
+describe('a Cancel while others wait for the same checksum', () => {
+  it('writes the export that shows it, and the other export waits on for the checksum', async () => {
+    answerAt = 60_000;
+    const p = page();
+    void p.press['Site KML']();
+    void p.press['the measurement CSV']();
+    await pass(1_000);
+    p.cancel.fire('click');
+    await pass(1_000);
+    expect(p.files.map((f) => f.name)).toEqual(['site.kml']);
+    expect(p.files[0]!.text).toContain(NOT_COMPUTED);
+    expect(p.seen()).toBe(LINE);
+    await pass(60_000);
+    const csv = p.files.filter((f) => f.name.startsWith('site-measurements'));
+    expect(csv.length).toBeGreaterThan(0);
+    expect(csv.map((f) => f.text).join('\n')).toContain(SHA);
+    expect(csv.map((f) => f.text).join('\n')).not.toContain('not computed');
+    expect(workers).toBe(1);
+  });
+
+  it('leaves Save session its checksum', async () => {
+    answerAt = 60_000;
+    const p = page();
+    void p.press['Site KML']();
+    await pass(0);
+    const saved = hashForSave([{ name: 'site.las', key: p.key, streamed: false }], p.zone.task);
+    await pass(1_000);
+    p.cancel.fire('click');
+    await pass(60_000);
+    expect(p.files.map((f) => f.text).join('\n')).toContain(NOT_COMPUTED);
+    expect(await saved).toBeNull();
+    expect(workers).toBe(1);
+  });
+
+  it('leaves the background hash running, so the checksum of the file is known in the end', async () => {
+    answerAt = 60_000;
+    const p = page();
+    prefetchDigestWhenIdle(p.key);
+    void p.press['Site KML']();
+    await pass(3_000);
+    p.cancel.fire('click');
+    await pass(0);
+    expect(p.files.map((f) => f.text).join('\n')).toContain(NOT_COMPUTED);
+    await pass(60_000);
+    expect(knownSourceSha256(p.key)).toBe(SHA);
+    expect(workers).toBe(1);
+  });
+
+  it('ends the hash once every wait is cancelled, and does not record the file as failed', async () => {
+    answerAt = 60_000;
+    const ended = vi.spyOn(ChecksumWorker.prototype, 'terminate');
+    const p = page();
+    void p.press['Site KML']();
+    void p.press['the measurement CSV']();
+    await pass(1_000);
+    p.cancel.fire('click');
+    await pass(1_000);
+    expect(ended).not.toHaveBeenCalled();
+    p.cancel.fire('click');
+    await pass(0);
+    expect(ended).toHaveBeenCalledTimes(1);
+    expect(p.files.filter((f) => f.text.includes(NOT_COMPUTED)).map((f) => f.name)).toEqual(['site.kml', 'site-measurements.provenance.txt']);
+    expect(sourceDigestFailed(p.key)).toBe(false);
+    // The next export starts a hash of its own.
+    void p.press['Site KML']();
+    await pass(61_000);
+    expect(p.files.at(-1)!.text).toContain(SHA);
+    expect(workers).toBe(2);
+  });
+
+  it('answers a caller that cancels at once while the hash runs on for another', async () => {
+    const { key } = page();
+    const ref = { key, streamed: false };
+    void sourceDigestOf(ref);
+    const stop = new AbortController();
+    const cancelled = sourceDigestOf(ref, undefined, stop.signal);
+    stop.abort();
+    expect(await cancelled).toEqual({ sha256: null, note: NOT_COMPUTED });
+  });
+
+  it('gives two terrain exports of one scan the checksum', async () => {
+    answerAt = 60_000;
+    const { key } = page();
+    const host = { getActiveScanId: () => 'a', getFeatureCloud: () => key };
+    const both = Promise.all([terrainExportDigests(host, {}), terrainExportDigests(host, {})]);
+    await pass(61_000);
+    expect((await both).map((d) => d.sourceSha256)).toEqual([SHA, SHA]);
+    expect(workers).toBe(1);
   });
 });
 
