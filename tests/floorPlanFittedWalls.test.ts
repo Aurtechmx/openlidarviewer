@@ -44,6 +44,19 @@ function building(opts: { head?: boolean; furniture?: boolean; window?: boolean;
   return Float32Array.from(out);
 }
 
+/** A 5 x 4 m room with a 0.9 m doorway in one end wall. A closed leaf can stand `leafM` behind that wall's inner face, the only face scanned. */
+function roomWithDoor(leafM: number | null, end: 'left' | 'right'): Float32Array {
+  const p: number[] = [];
+  const put = (x: number, y: number, z: number): void => { p.push(end === 'left' ? x : 5 - x, y, z); };
+  const alongX = (y: number, x0: number, x1: number, top = 2.7): void => { for (let x = x0; x <= x1; x += 0.03) for (let z = 0; z <= top; z += 0.05) put(x, y, z); };
+  const alongY = (x: number, y0: number, y1: number, z0 = 0, z1 = 2.7): void => { for (let y = y0; y <= y1; y += 0.03) for (let z = z0; z <= z1; z += 0.05) put(x, y, z); };
+  for (let x = 0; x <= 5; x += 0.05) for (let y = 0; y <= 4; y += 0.05) { put(x, y, 0); put(x, y, 2.7); }
+  alongX(0, 0, 5); alongX(4, 0, 5); alongY(5, 0, 4);
+  alongY(0, 0, 1.5); alongY(0, 2.4, 4); alongY(0, 1.5, 2.4, 2.1);
+  if (leafM !== null) { alongY(-leafM, 1.5, 2.4, 0, 2.05); alongX(1.5, -leafM, 0, 2.05); alongX(2.4, -leafM, 0, 2.05); }
+  return Float32Array.from(p);
+}
+
 const plan = (opts?: Parameters<typeof building>[0]): FloorPlanModel => extractFloorPlan(building(opts), { upAxis: 'z' });
 const sizes = (m: FloorPlanModel): number[][] => m.rooms.map((r) => [...(r.sizeM ?? [])]);
 
@@ -71,6 +84,13 @@ describe('a floor plan drawn from fitted walls', () => {
     expect(doors.map((o) => [o.kind, o.open])).toEqual([['door', true]]);
     const ys = doors[0].ring.map((p) => p[1]);
     expect(Math.abs(Math.max(...ys) - Math.min(...ys) - 0.9)).toBeLessThan(0.11);
+  });
+
+  it.each([
+    [0.15, 'left'], [0.3, 'left'], [0.4, 'left'], [0.3, 'right'], [null, 'left'], [null, 'right'],
+  ] as const)('reads a doorway as open only when no leaf stands in the depth of its wall (leaf %s m behind the face, %s wall)', (leafM, end) => {
+    const doors = (extractFloorPlan(roomWithDoor(leafM, end), { upAxis: 'z' }).openings ?? []).filter((o) => o.kind === 'door');
+    expect(doors.map((o) => o.open)).toEqual([leafM === null]);
   });
 
   it('reads a hole above a sill as a window', () => {

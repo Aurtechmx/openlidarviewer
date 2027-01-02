@@ -14,14 +14,10 @@ the browser, and multi-layer mounting is on (`MULTI_LAYER_MOUNT_ENABLED` in
 
 ## Why placement is not written into the buffer
 
-Mounting previously called `PointCloud.rebaseOrigin`, which rewrote every
-Float32 position in place and moved `origin` so that `local + origin` was
-preserved. This had two defects:
-the source geometry was not immutable, and the round trip was not exact,
-because the rewrite re-quantised to the Float32 lattice at the new origin
-(measured at ~0.06 mm per km of separation, saturating after the first cycle).
-Both errors were bounded, but neither is compatible with deterministic,
-non-destructive spatial operations.
+Writing a placement into the buffer changes the source geometry. It also
+re-quantises every position to the Float32 lattice at the new origin (measured at
+~0.06 mm per km of separation, saturating after the first cycle), so unmounting
+would not restore the original values.
 
 ## Invariants
 

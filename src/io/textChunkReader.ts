@@ -29,10 +29,17 @@ export interface TextLineReaderOptions {
   onProgress?: (fraction: number) => void;
 }
 
+/** The length of the line end at `at`: `\n`, `\r\n`, `\r\r\n` or a carriage return alone. */
+function lineEndLength(text: string, at: number): number {
+  if (text.charCodeAt(at) === 10) return 1;
+  if (text.charCodeAt(at + 1) === 10) return 2;
+  return text.charCodeAt(at + 1) === 13 && text.charCodeAt(at + 2) === 10 ? 3 : 1;
+}
+
 /**
- * Walk `buffer` as UTF-8 text, calling `onLine` once per line. A trailing
- * carriage return (`\r`) is stripped, so the callback always receives a clean
- * line. The final line is delivered even when the file has no trailing newline.
+ * Walk `buffer` as UTF-8 text, calling `onLine` once per line, without its line
+ * end. A newline, a carriage return, or both together end a line. The final
+ * line is delivered even when the file has no line end after it.
  */
 export function readTextLines(
   buffer: ArrayBuffer,
@@ -56,22 +63,21 @@ export function readTextLines(
 
     let lineStart = 0;
     let nl = text.indexOf('\n');
-    while (nl !== -1) {
-      let lineEnd = nl;
-      if (lineEnd > lineStart && text.charCodeAt(lineEnd - 1) === 13) lineEnd--; // strip \r
-      onLine(text.slice(lineStart, lineEnd));
-      lineStart = nl + 1;
-      nl = text.indexOf('\n', lineStart);
+    let cr = text.indexOf('\r');
+    while (nl !== -1 || cr !== -1) {
+      const at = nl === -1 || (cr !== -1 && cr < nl) ? cr : nl;
+      // A carriage return at the end of a chunk may be the start of a longer line end.
+      if (at === cr && !isLast && at + 2 >= text.length) break;
+      onLine(text.slice(lineStart, at));
+      lineStart = at + lineEndLength(text, at);
+      if (nl !== -1 && nl < lineStart) nl = text.indexOf('\n', lineStart);
+      if (cr !== -1 && cr < lineStart) cr = text.indexOf('\r', lineStart);
     }
     carry = text.slice(lineStart);
     offset = end;
     options.onProgress?.(total > 0 ? offset / total : 1);
   }
 
-  // The file's final line, when it is not newline-terminated.
-  if (carry.length > 0) {
-    let end = carry.length;
-    if (carry.charCodeAt(end - 1) === 13) end--;
-    onLine(carry.slice(0, end));
-  }
+  // The file's final line, when no line end follows it.
+  if (carry.length > 0) onLine(carry);
 }

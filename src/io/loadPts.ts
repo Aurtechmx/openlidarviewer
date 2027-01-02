@@ -46,6 +46,87 @@ function colourLayout(cols: number): string | undefined {
   return cols >= 7 ? INTENSITY_RGB_LAYOUT : undefined;
 }
 
+/** What a column name in a PTS file means, without its unit. `other` is a number that is no coordinate. */
+const NAMED: Readonly<Record<string, string>> = {
+  x: 'x', easting: 'x', east: 'x', e: 'x', lon: 'x', longitude: 'x', long: 'x', lng: 'x',
+  y: 'y', northing: 'y', north: 'y', n: 'y', lat: 'y', latitude: 'y',
+  z: 'z', elevation: 'z', height: 'z', altitude: 'z', elev: 'z', alt: 'z', h: 'z', up: 'z',
+  i: 'intensity', intensity: 'intensity', reflectance: 'intensity', reflectivity: 'intensity', amplitude: 'intensity', r: 'r', g: 'g', b: 'b', red: 'r', green: 'g', blue: 'b',
+  id: 'other', pointid: 'other', point: 'other', pt: 'other', number: 'other', no: 'other', nr: 'other', index: 'other',
+  time: 'other', gpstime: 'other', class: 'other', classification: 'other',
+};
+const AXES: readonly string[] = ['x', 'y', 'z'];
+
+/** A unit that stands on its own (`[m]`), and one at the end of a name (`Y[m]`, `y_ft`). */
+const UNIT_ALONE = /^[([{].*[)\]}]$/;
+const UNIT_AT_END = /(?:[([{].*|[_.-](?:m|met(?:re|er)s?|us_?ft|ft|feet|foot|yd|in|km|cm|mm|deg))$/i;
+
+/** What a name on the line of names means, or undefined. */
+function meaningOf(name: string): string | undefined {
+  if (name.length > 40) return undefined;
+  return NAMED[name.replace(/^[([{"']+|[)\]}"']+$/g, '').replace(UNIT_AT_END, '').replace(/[_.-]/g, '').toLowerCase()];
+}
+
+/** The names on a line that names x, y and z, without a comment marker, a label (`columns:`) or a count. Null for any other line. */
+function namesOnLine(line: string): string[] | null {
+  const text = line.replace(/^[#%;/\s]+/, '').replace(/^\p{L}[\p{L}\p{N} _-]*:\s*/u, '').replace(/^\d+\s*[:=-]?\s*(?=\D)/, '');
+  const words = text.split(/[\s,;]+/).filter((t) => t !== '' && !UNIT_ALONE.test(t));
+  const meant = words.map(meaningOf);
+  return AXES.every((axis) => meant.includes(axis)) && words.every((t) => !Number.isFinite(Number(t))) ? words : null;
+}
+
+/**
+ * How a line of names compares with the order of a PTS row: it agrees, it names
+ * another order, or it is unclear, as when it holds a word with no known
+ * meaning or a different number of names. Prose with x, y and z in it agrees.
+ */
+function compareNames(names: readonly string[], cols: number): 'agrees' | 'differs' | 'unclear' {
+  const order = rowLayout(cols);
+  const meant = names.map(meaningOf);
+  const fits = (list: readonly (string | undefined)[]): boolean => list.every((m, i) => i >= order.length || m === order[i]);
+  // Past the values of the row, intensity and colour are names of columns that are not read.
+  if (fits(meant) && meant.slice(order.length).every((m) => m === undefined || m === 'other')) return 'agrees';
+  const exact = names.length === cols;
+  if (fits(meant.slice(0, 3))) {
+    return exact && meant.some((m, i) => i > 2 && i < order.length && m !== undefined && m !== 'other' && m !== order[i]) ? 'differs' : 'unclear';
+  }
+  const unknown = meant.filter((m) => m === undefined).length;
+  const axesFirst = AXES.every((axis) => meant.slice(0, 3).includes(axis));
+  const inOrder = fits([...new Set(meant.filter((m) => m !== undefined))]);
+  if (!inOrder && (axesFirst || (exact && unknown < 2))) return 'differs';
+  return exact || unknown < 2 ? 'unclear' : 'agrees';
+}
+
+/** True when a line of names holds column names only. */
+function namesOnly(names: readonly string[]): boolean {
+  return names.every((name) => meaningOf(name) !== undefined);
+}
+
+/** Most lines of names above the data that are compared with the order of a PTS row. */
+const MAX_NAME_LINES = 16;
+
+/** A value as a record holds it: a number, or a word that stands for one. */
+function isValue(field: string): boolean {
+  return Number.isFinite(Number(field)) || /^[+-]?(?:nan|inf|infinity)$/i.test(field);
+}
+
+/**
+ * Whether a line above the first point that holds a number is a record whose
+ * x, y or z cannot be read, or a title such as `Site A 2023`. A line that
+ * starts with a value or a mark (`-`) and holds a second number is a record.
+ * One with a single number, or one word and then only values, is a record if it
+ * has as many fields as the first point (`same-width`).
+ */
+function damagedRecord(tok: readonly string[]): 'yes' | 'same-width' | 'no' {
+  if (/^\p{L}/u.test(tok[0]!) && !isValue(tok[0]!)) return tok.slice(1).every(isValue) ? 'same-width' : 'no';
+  return tok.filter((t) => Number.isFinite(Number(t))).length > 1 ? 'yes' : 'same-width';
+}
+
+/** The columns a PTS row of this width holds, in order. */
+function rowLayout(cols: number): readonly string[] {
+  return (colourLayout(cols) ?? (cols === 4 ? 'x y z intensity' : 'x y z')).split(' ');
+}
+
 /** Split a line into tokens on any run of whitespace. */
 function tokenize(line: string): string[] {
   return line.split(/\s+/).filter((t) => t.length > 0);
@@ -98,12 +179,48 @@ function loadPtsSync(
   // The value of that count line, kept only to reconcile against the decoded
   // total — a decoded count short of it is the fingerprint of a truncated file.
   let declaredCount: number | undefined;
+  // The lines before the data that name x, y and z, the last one at the end.
+  const names: string[][] = [];
+  let namesNote: string | undefined;
+  // The number of columns in the first data line.
+  let columnCount = 0;
+  // PTS fixes the column order. Names in another order contradict it, and the
+  // rows would be read into the wrong values.
+  const checkNames = (named: readonly string[]): void => {
+    const verdict = compareNames(named, columnCount);
+    if (verdict === 'agrees') return;
+    const order = rowLayout(columnCount).join(', ');
+    if (verdict === 'unclear') {
+      namesNote ??= `The line of names (${named.join(', ')}) does not match a PTS row of ${columnCount} values. The columns were read as ${order}.`;
+      return;
+    }
+    throw new LoadError(
+      'malformed-file',
+      `This PTS file names its columns ${named.join(', ')}, but a PTS row of ${columnCount} values holds ${order}. ` +
+        'Save it with the .xyz extension, which reads the columns by name, or write them in the PTS order.',
+      undefined,
+      { userFacing: true },
+    );
+  };
+  // Lines with a number in them whose x, y or z is not one.
+  let unreadable = 0;
+  // The lines above the first point that are records only if they have as many fields as it, by that number.
+  const early = new Map<number, number>();
 
   readTextLines(
     buffer,
     (raw) => {
       const line = raw.trim();
-      if (line === '' || line.startsWith('#')) return;
+      if (line === '') return;
+      if (!layoutDecided) {
+        const named = namesOnLine(line);
+        if (named && names.push(named) > MAX_NAME_LINES) names.shift();
+      }
+      if (line.startsWith('#')) {
+        const later = layoutDecided ? namesOnLine(line) : null;
+        if (later) checkNames(later);
+        return;
+      }
 
       const tok = tokenize(line);
       // The optional first line is a lone non-negative integer — the point
@@ -119,11 +236,27 @@ function loadPtsSync(
       const y = Number(tok[1]);
       const z = Number(tok[2]);
       // A non-numeric line (a stray header, a comment without `#`) is skipped.
-      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return;
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
+        if (tok.length >= 3 && tok.some((t) => Number.isFinite(Number(t)))) {
+          const record = layoutDecided ? 'yes' : damagedRecord(tok);
+          if (record === 'yes') unreadable++;
+          else if (record === 'same-width') early.set(tok.length, (early.get(tok.length) ?? 0) + 1);
+        }
+        const later = layoutDecided ? namesOnLine(line) : null;
+        if (later) checkNames(later);
+        return;
+      }
 
       if (!layoutDecided) {
         layoutDecided = true;
         const cols = tok.length;
+        columnCount = cols;
+        unreadable += early.get(cols) ?? 0;
+        // The last line of names is the header. One above it in another order is refused as well, unless the
+        // last holds column names only, as the words of a later line of prose can be x, y and z in order.
+        const last = names.pop();
+        if (last) checkNames(last);
+        if (last && !namesOnly(last)) for (const other of names) if (compareNames(other, cols) === 'differs') checkNames(other);
         hasIntensity = cols === 4 || cols >= 7;
         hasColor = cols === 6 || cols >= 7;
         colorIndex = hasIntensity ? 4 : 3;
@@ -307,6 +440,10 @@ function loadPtsSync(
           `file may be truncated or contain malformed lines.`
       : undefined,
   );
+  if (unreadable > 0 && !short) {
+    metadata = withLoadWarning(metadata, `${unreadable.toLocaleString('en-US')} record${unreadable === 1 ? ' was' : 's were'} skipped for an unreadable x, y or z.`);
+  }
+  metadata = withLoadWarning(metadata, namesNote);
   for (const n of colourNotes) metadata = withLoadWarning(metadata, n);
   metadata = withLoadWarning(metadata, clean.warning);
   if (intensityFacts && clean.attributes.sourceIntensity) {

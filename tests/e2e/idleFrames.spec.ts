@@ -24,6 +24,8 @@ declare global {
   interface Window {
     __olvFrames?: number;
     __olvOtherFrames?: number;
+    /** Viewer frames asked for that have not run yet. */
+    __olvPending?: number;
     __olvRawRaf?: (cb: FrameRequestCallback) => number;
     __olvProbe?: { on: boolean; callbacks: number };
   }
@@ -38,9 +40,13 @@ async function countFrames(page: Page): Promise<void> {
     window.requestAnimationFrame = (cb: FrameRequestCallback): number => {
       // The frame scheduler is built into the Viewer chunk; the library's own loop is in its vendor chunk.
       const fromViewer = /\/Viewer-[^/]*\.js/.test(new Error().stack ?? '');
-      if (fromViewer) window.__olvFrames = (window.__olvFrames ?? 0) + 1;
-      else window.__olvOtherFrames = (window.__olvOtherFrames ?? 0) + 1;
-      return raf(cb);
+      if (!fromViewer) {
+        window.__olvOtherFrames = (window.__olvOtherFrames ?? 0) + 1;
+        return raf(cb);
+      }
+      window.__olvFrames = (window.__olvFrames ?? 0) + 1;
+      window.__olvPending = (window.__olvPending ?? 0) + 1;
+      return raf((time) => { window.__olvPending!--; cb(time); });
     };
   });
 }
@@ -165,7 +171,9 @@ test('the units button asks for a frame at once, and the label on the scan follo
   // Past the frames the last input keeps running.
   await page.waitForTimeout(6_000);
   // Counted within the click, so the frame of the idle heartbeat cannot stand in for it.
-  const asked = await page.evaluate(() => {
+  // A frame already on its way serves the click too, and then none is asked for: click when none is.
+  const asked = await page.evaluate(async () => {
+    while (window.__olvPending) await new Promise((r) => setTimeout(r, 5));
     const before = window.__olvFrames ?? 0;
     document.querySelector<HTMLElement>('.olv-units-toggle')!.click();
     return (window.__olvFrames ?? 0) - before;

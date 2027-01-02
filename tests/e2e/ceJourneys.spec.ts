@@ -41,7 +41,7 @@ const NARROW: Viewport[] = [
  * header pill.
  */
 async function expectMeasureLayoutClear(page: Page): Promise<void> {
-  const problems = await page.evaluate(() => {
+  const problems = (): Promise<string[]> => page.evaluate(() => {
     const out: string[] = [];
     const vw = innerWidth;
     const vh = innerHeight;
@@ -76,7 +76,8 @@ async function expectMeasureLayoutClear(page: Page): Promise<void> {
     }
     return out;
   });
-  expect(problems).toEqual([]);
+  // A panel that closes needs a moment on a slow machine.
+  await expect.poll(problems, { timeout: 5_000 }).toEqual([]);
 }
 
 /** Read where the user is from the DOM. Presentation only; nothing is changed. */

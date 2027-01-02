@@ -1,7 +1,7 @@
 {
   "files": {
     "src/main.ts": {
-      "lines": 3688,
+      "lines": 3686,
       "goal": 2500
     },
     "src/render/Viewer.ts": {
@@ -14,7 +14,7 @@
       "lines": 3806
     },
     "src/ui/Inspector.ts": {
-      "lines": 3050
+      "lines": 3053
     },
     "src/render/measure/MeasureController.ts": {
       "lines": 4001

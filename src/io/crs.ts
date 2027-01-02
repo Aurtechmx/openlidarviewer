@@ -710,14 +710,14 @@ export function bufferRangeReader(buffer: ArrayBuffer): ByteRangeReader {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * Trim wrapper whitespace and trailing NUL terminators. A scan from the end,
- * not /\0+$/, which retries from every NUL of a run that is not at the end
- * and so takes time in the square of the run.
+ * Trim wrapper whitespace and trailing NUL terminators of a text field read
+ * from a file. A scan from the end, not /\0+$/, which retries from every NUL
+ * of a run that is not at the end and so takes time in the square of the run.
  */
-function trimWkt(wkt: string): string {
-  let end = wkt.length;
-  while (end > 0 && wkt.charCodeAt(end - 1) === 0) end -= 1;
-  return wkt.slice(0, end).trim();
+export function trimFieldText(text: string): string {
+  let end = text.length;
+  while (end > 0 && text.charCodeAt(end - 1) === 0) end -= 1;
+  return text.slice(0, end).trim();
 }
 
 /** Most definitions read after the coordinate system. Each one reads the rest of the text again. */
@@ -791,7 +791,7 @@ export function readTrailingSystems(text: string): TrailingSystems {
  * its height unit is the one it states or is unreadable, never the horizontal.
  */
 export function crsFromWkt(wkt: string): CrsInfo {
-  const given = trimWkt(wkt);
+  const given = trimFieldText(wkt);
   const after = readTrailingSystems(given);
   const text = 'wkt' in after && after.joined ? after.wkt : given;
 
@@ -944,7 +944,7 @@ export type GeographicHeightAxis =
 
 /** Read the height axis of a geographic CRS from its WKT. See {@link GeographicHeightAxis}. */
 export function geographicHeightAxis(wkt: string): GeographicHeightAxis {
-  const parsed = parseWkt(trimWkt(wkt));
+  const parsed = parseWkt(trimFieldText(wkt));
   if (!parsed) return { kind: 'unreadable' };
   const root = sourceOfBoundCrs(parsed);
   const crs = isCompoundKeyword(root.keyword)
@@ -975,7 +975,7 @@ export function geographicHeightAxis(wkt: string): GeographicHeightAxis {
 /** A horizontal raster sidecar must keep the actual projection and exclude absolute heights. */
 export function rasterHorizontalWkt(wkt: string | null | undefined): string | null {
   if (!wkt) return null;
-  const text = trimWkt(wkt);
+  const text = trimFieldText(wkt);
   const root = parseWkt(text);
   if (!root || root.start !== 0 || root.end !== text.length) return null;
 
@@ -1009,7 +1009,7 @@ const NON_DEFINING_WKT_KEYWORDS: ReadonlySet<string> = new Set([
  */
 export function crsDefinitionKey(wkt: string | undefined): string | undefined {
   if (!wkt) return undefined;
-  const parsed = parseWkt(trimWkt(wkt));
+  const parsed = parseWkt(trimFieldText(wkt));
   if (!parsed) return undefined;
   const root = sourceOfBoundCrs(parsed);
   const horizontal = isCompoundKeyword(root.keyword)

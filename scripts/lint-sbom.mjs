@@ -22,6 +22,7 @@
  *   5. no superseded root identity (an older version string in the root)
  *   7. every component's distribution SHA-512 equals the lockfile integrity
  *      of the tarball at that component's version
+ *   9. the component counts docs/project/DEPENDENCIES.md states are the SBOM's
  *
  * Dev dependencies are deliberately NOT required: the SBOM is generated with
  * `--omit dev`, so their absence is correct, not drift.
@@ -224,8 +225,10 @@ export function collectSbomProblems(read) {
       locked.add(`${key.slice(at + 'node_modules/'.length)}@${entry.version}`);
     }
     const listed = new Set();
+    let all = 0;
     const walk = (c) => {
       if (!c || !c.name) return;
+      all++;
       listed.add(`${c.group ? `${c.group}/${c.name}` : c.name}@${c.version}`);
       for (const child of c.components ?? []) walk(child);
     };
@@ -235,6 +238,19 @@ export function collectSbomProblems(read) {
     }
     for (const id of listed) {
       if (!locked.has(id)) problems.push(`sbom.json lists ${id}, which package-lock.json does not install for production.`);
+    }
+
+    // 9. The counts on the dependency page.
+    const depsText = read('docs/project/DEPENDENCIES.md');
+    const stated = depsText?.match(/(\d+) components besides the root and (\d+) nested in them/);
+    const nested = all - components.length;
+    if (depsText == null) {
+      problems.push('docs/project/DEPENDENCIES.md is missing, so its component counts cannot be checked.');
+    } else if (!stated || Number(stated[1]) !== components.length || Number(stated[2]) !== nested) {
+      problems.push(
+        `docs/project/DEPENDENCIES.md states ${stated ? `"${stated[0]}"` : 'no component counts'}, but sbom.json holds ` +
+          `${components.length} components and ${nested} nested. Its SBOM row must read "${components.length} components besides the root and ${nested} nested in them".`,
+      );
     }
   }
 

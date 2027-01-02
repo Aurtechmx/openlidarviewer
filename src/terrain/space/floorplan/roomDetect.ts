@@ -71,6 +71,8 @@ export const OPEN_SPACE_MIN_FRAC = 0.55;
 /** At most this many rooms are reported (largest first) — a noisy mask can
  * fragment into dozens of pockets; a sheet with 24+ labels is unreadable. */
 export const MAX_ROOMS = 16;
+/** A region no wider than this anywhere is the inside of a wall whose two faces were traced apart. */
+const WALL_CAVITY_M = 0.45;
 /** Doorway barrier half-width, cells — wide enough that the 4-connected
  * flood can never slip diagonally past a painted span. */
 const DOOR_BARRIER_R_CELLS = 1.1;
@@ -86,6 +88,8 @@ export interface RoomRegion {
   readonly label: readonly [number, number];
   /** Width and depth between the wall faces, metres, for a rectangular room. */
   readonly sizeM?: readonly [number, number];
+  /** One side of a wall to another scanned space was scanned, so the area is an estimate. */
+  readonly uncertainDivider?: true;
   /** Region size in cells (diagnostics / tests). */
   readonly cellCount: number;
 }
@@ -267,6 +271,7 @@ export function detectRooms(
     const d = chamferDistanceCells(regionMask, wide, tall);
     let li = -1, ld = -1;
     for (let i = 0; i < regionMask.length; i++) if (regionMask[i] && d[i] > ld) { ld = d[i]; li = i; }
+    if ((2 * ld - 1) * Math.max(cellX, cellY) <= WALL_CAVITY_M) continue;
     const lr = ((li / wide) | 0) + low;
     const lc = (li % wide) + left;
     rooms.push({

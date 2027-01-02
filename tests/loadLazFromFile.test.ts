@@ -106,7 +106,8 @@ describe('loadLazFromFile', () => {
     expect(stats?.poolWorkers).toBeGreaterThan(0);
     expect(stats?.rangeRequests).toBeGreaterThan(2);
     expect(stats?.compressedBytesRead).toBeGreaterThan(0);
-    expect(stats!.compressedBytesRead + stats!.metadataBytes).toBeLessThanOrEqual(buf.byteLength + 64 * 1024);
+    // The header prefix and the chunk table are read twice.
+    expect(stats!.compressedBytesRead + stats!.metadataBytes).toBeLessThanOrEqual(buf.byteLength + 65 * 1024);
     // The row says which file and which plan produced it.
     expect(stats?.fileName).toBe('m.laz');
     expect(stats?.fileBytes).toBe(buf.byteLength);

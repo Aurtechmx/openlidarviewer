@@ -38,6 +38,7 @@ import {
 } from '../src/app/scanRouteCoordinator';
 import { createScanRouteService } from '../src/app/ScanRouteService';
 import type { AppContext } from '../src/app/appContext';
+import type { Truncation } from '../src/io/truncation';
 import type { ScanShape, SpaceKind } from '../src/terrain/scanShape';
 import { settleTerrainGatherFrame, gatherDeclineCause, MIXED_FRAME_REASON, MIXED_GLTF_FRAME_REASON, UNPROVEN_FRAME_REASON } from '../src/terrain/gatherUpAxis';
 import { CLIP_KEEPS_NO_COMBINED_POINTS, CLIP_KEEPS_NO_POINTS, CLIP_KEEPS_ONLY_WITHHELD, clipDeclineReason, clipLayersLeftOut, sampleStridedTerrain } from '../src/render/terrainStreamSample';
@@ -196,6 +197,45 @@ describe('scan route coordinator', () => {
     expect(ctx?.combinedWith).toEqual(['west']);
   });
 
+  describe('when a file was not read whole', () => {
+    const cut = { read: 400, declared: 90_000 };
+    const low = { read: 100, declared: 300, lowCount: true };
+    /** The export context of a report read from `ids`, with the truncation of each scan by id. */
+    const contextOf = (ids: readonly string[], cuts: Record<string, Truncation | null>) => {
+      h = harness({ detect: 'interior' });
+      const names: Record<string, string> = { 'scan-1': 'east', 'scan-2': 'west', 'scan-3': 'north' };
+      h.deps = { ...h.deps, frame: { ...h.deps.frame, basename: () => 'east', layerName: (id: string) => names[id] ?? null, truncation: (id: string) => cuts[id] ?? null } };
+      h.geometry.gathered = { ...h.geometry.gathered!, sourceEpochs: Object.fromEntries(ids.map((id) => [id, 1])) };
+      const c = createScanRouteCoordinator(h.deps);
+      c.beginScan(true);
+      return c.spaceExport()!;
+    };
+
+    it('one scan carries its own truncation and the coverage note', () => {
+      const ctx = contextOf(['scan-1'], { 'scan-1': cut, 'scan-2': low });
+      expect(ctx).toMatchObject({ truncation: cut, coverageNote: 'Truncated: 400 of 90,000 points read' });
+      expect(ctx).not.toHaveProperty('truncations');
+    });
+
+    it('several scans carry the truncation of each cut one by name', () => {
+      const ctx = contextOf(['scan-1', 'scan-2', 'scan-3'], { 'scan-1': cut, 'scan-3': low });
+      expect(ctx.truncations).toEqual([{ name: 'east', truncation: cut }, { name: 'north', truncation: low }]);
+      expect(ctx).not.toHaveProperty('truncation');
+      expect(ctx).not.toHaveProperty('coverageNote');
+    });
+
+    it('the cut scan is named when it is not the active one', () => {
+      expect(contextOf(['scan-1', 'scan-2'], { 'scan-2': cut }).truncations).toEqual([{ name: 'west', truncation: cut }]);
+    });
+
+    it('whole scans carry none', () => {
+      for (const ids of [['scan-1'], ['scan-1', 'scan-2']]) {
+        const ctx = contextOf(ids, {});
+        for (const key of ['truncation', 'truncations', 'coverageNote']) expect(ctx).not.toHaveProperty(key);
+      }
+    });
+  });
+
   it('a clip that keeps points of only the active scan names no other scan', () => {
     h = harness({ detect: 'interior' });
     const sources: Record<string, object> = { 'scan-1': {}, 'scan-2': {} };
@@ -205,7 +245,7 @@ describe('scan route coordinator', () => {
       frame: { ...h.deps.frame, basename: () => 'east', layerName: (id: string) => names[id] ?? null },
       geometry: { ...h.deps.geometry, ownSource: () => sources['scan-1'], sourceOf: (id: string) => sources[id] ?? null },
     };
-    h.geometry.gathered = { ...h.geometry.gathered!, sourceEpochs: { 'scan-1': 1, 'scan-2': 1 }, clip: { kept: 3, keptSources: [sources['scan-1']] } };
+    h.geometry.gathered = { ...h.geometry.gathered!, sourceEpochs: { 'scan-1': 1, 'scan-2': 1 }, clip: { kept: 3, mode: 'keep-inside', keptSources: [sources['scan-1']] } };
     const c = createScanRouteCoordinator(h.deps);
     c.beginScan(true);
     expect(h.view.showSpace.mock.calls.at(-1)).toHaveLength(2);
@@ -605,7 +645,7 @@ describe('the space or object report follows a CRS change on the routed scan', (
         ...h.deps.geometry,
         gatherForRouting: () => {
           const p = Float32Array.from(stored);
-          const f = settleTerrainGatherFrame([{ format, crs: h.frame.horizontal ? UTM : null, layerPoints: p }], false, p);
+          const f = settleTerrainGatherFrame([{ format, crs: h.frame.horizontal ? UTM : null, detected: 'y' }], false, p);
           decline = f && !f.ok ? f.reason : null;
           return f?.ok ? { positions: p, residentOnly: false, totalPoints: p.length / 3 } : null;
         },
@@ -743,7 +783,7 @@ describe('the space or object report follows a CRS change on the routed scan', (
     const stored = yUpRoom();
     const gather = vi.fn(() => {
       const p = Float32Array.from(stored);
-      const f = settleTerrainGatherFrame([{ format: 'ply', crs: service.current(), layerPoints: p }], false, p);
+      const f = settleTerrainGatherFrame([{ format: 'ply', crs: service.current(), detected: 'y' }], false, p);
       return f?.ok ? { positions: p, residentOnly: false, totalPoints: p.length / 3 } : null;
     });
     const h = harness({ detect: 'interior' });
@@ -769,7 +809,7 @@ describe('the space or object report follows a CRS change on the routed scan', (
   describe('a mixed-layer decline is worded for the report, not for terrain analysis', () => {
     const cases = [
       ['a local mesh beside Z-up layers', MIXED_FRAME_REASON,
-        'A mesh layer with no coordinate system reads as Y-up from its point layout, and the other visible layers are Z-up, so they are not in one frame. Hide or lock one side, then choose an option under "Treat scan as" again.'],
+        'A mesh layer with no coordinate system is read as Y-up, and the other visible layers are Z-up, so they are not in one frame. Hide or lock one side, then choose an option under "Treat scan as" again.'],
       ['a glTF beside Z-up layers', MIXED_GLTF_FRAME_REASON,
         'A glTF or GLB layer is Y-up by specification, and the other visible layers are Z-up, so they are not in one frame. Hide or lock one side, then choose an option under "Treat scan as" again.'],
       ['layers with no proven shared frame', UNPROVEN_FRAME_REASON,
@@ -820,7 +860,7 @@ describe('the space or object report follows a CRS change on the routed scan', (
 
     it('the Analyse panel keeps its terrain wording', () => {
       expect(MIXED_FRAME_REASON).toBe(
-        'Terrain analysis did not run. A mesh layer with no coordinate system reads as Y-up from its point layout, and the other visible layers are Z-up, so together they describe no single surface. Hide or lock one side, then run.');
+        'Terrain analysis did not run. A mesh layer with no coordinate system is read as Y-up, and the other visible layers are Z-up, so together they describe no single surface. Hide or lock one side, then run.');
       expect(MIXED_GLTF_FRAME_REASON).toBe(
         'Terrain analysis did not run. A glTF or GLB layer is Y-up by specification, and the other visible layers are Z-up, so together they describe no single surface. Hide or lock one side, then run.');
     });
@@ -835,7 +875,7 @@ describe('the space and object density follow the gather scale rule', () => {
 
   it('a clipped interior scales to the points the clip kept and still shows every loaded point', () => {
     const h = harness({ detect: 'interior' });
-    h.geometry.gathered = { positions: box(400), residentOnly: false, totalPoints: 2000, clip: { kept: 400 } };
+    h.geometry.gathered = { positions: box(400), residentOnly: false, totalPoints: 2000, clip: { kept: 400, mode: 'keep-inside' } };
     createScanRouteCoordinator(h.deps).beginScan(true);
     const s = lastSpace(h);
     expect(s.quality.sampledPointCount).toBe(400);
@@ -873,7 +913,7 @@ describe('the space and object density follow the gather scale rule', () => {
   it('a strided clipped read names the clip box in the caveat', () => {
     const h = harness({ detect: 'interior' });
     // The clip kept 2000 of 8000; stride 4 over those: 500 read, 100 Withheld.
-    h.geometry.gathered = { positions: box(400), residentOnly: false, totalPoints: 8000, clip: { kept: 2000 }, withheldExcludedCount: 100 };
+    h.geometry.gathered = { positions: box(400), residentOnly: false, totalPoints: 8000, clip: { kept: 2000, mode: 'keep-inside' }, withheldExcludedCount: 100 };
     createScanRouteCoordinator(h.deps).beginScan(true);
     const s = lastSpace(h);
     expect(s.quality.sourcePointCount).toBe(8000);
@@ -884,7 +924,7 @@ describe('the space and object density follow the gather scale rule', () => {
 
   it('an object report reads the same scale for its spacing and shows every loaded point', () => {
     const h = harness({ detect: 'object' });
-    h.geometry.gathered = { positions: box(400), residentOnly: false, totalPoints: 2000, clip: { kept: 500 }, withheldExcludedCount: 100 };
+    h.geometry.gathered = { positions: box(400), residentOnly: false, totalPoints: 2000, clip: { kept: 500, mode: 'keep-inside' }, withheldExcludedCount: 100 };
     const c = createScanRouteCoordinator(h.deps);
     c.beginScan(true);
     const space = c.spaceExport()!.space as unknown as Space;
@@ -902,7 +942,7 @@ describe('the space or object report follows the clip box in force', () => {
   const CLIP_NOTE = 'the ones the clip box keeps';
   const caveatOf = (s: Space) => s.reasons.find((r) => /scaled from a/.test(r)) ?? '';
   // 400 measured of 1,600 kept by a clip over 8,000 loaded: stride 4 under the clip.
-  const clipped = (): RouteGeometry => ({ positions: box(400), residentOnly: false, totalPoints: 8000, clip: { kept: 1600 } });
+  const clipped = (): RouteGeometry => ({ positions: box(400), residentOnly: false, totalPoints: 8000, clip: { kept: 1600, mode: 'keep-inside' } });
   // 400 measured of 8,000 loaded with no clip: stride 20, a different point set.
   const whole = (): RouteGeometry => ({ positions: box(400).map((v) => v * 3), residentOnly: false, totalPoints: 8000 });
 
@@ -917,6 +957,16 @@ describe('the space or object report follows the clip box in force', () => {
     c.setTypeOverride('interior');
     return { h, c };
   }
+
+  it('the export context holds the clip box its points were read under', () => {
+    const { h, c } = clippedInterior();
+    expect(c.spaceExport()!.clip).toEqual({ kept: 1600, total: 8000, mode: 'keep-inside' });
+    h.frame.clip = '';
+    h.geometry.gathered = whole();
+    c.remeasureForClip();
+    vi.advanceTimersByTime(CLIP_REMEASURE_DEBOUNCE_MS);
+    expect(c.spaceExport()!.clip).toBeUndefined();
+  });
 
   it('turning the clip off measures the report again, with no clip-box note', () => {
     const { h, c } = clippedInterior();

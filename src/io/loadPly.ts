@@ -24,6 +24,7 @@
  * than the loader kept, so the loader's values are used unchanged.
  */
 
+import { withUpReading } from '../terrain/meshUpReading';
 import { parse } from '@loaders.gl/core';
 import { PLYLoader } from '@loaders.gl/ply';
 import { LOCAL_ONLY_LOADER_OPTIONS } from './loaderConfig';
@@ -34,6 +35,7 @@ import { sanitizeAndRecenter, withLoadWarning } from './sanitizeCloud';
 import { coarserFloat32Step, sourceFloat32Step } from './sourceFloat32';
 import { largestCoordinates, statedFloat32Step, statedSteps, type StatedStep } from './statedSourceStep';
 import { LoadError } from './loadErrors';
+import type { Truncation } from './truncation';
 import { authoredNormals } from './authoredNormals';
 import {
   compactPlyExtraBytes,
@@ -295,6 +297,67 @@ interface PlyElement {
 interface PlyLayout {
   readonly format: string;
   readonly elements: readonly PlyElement[];
+}
+
+/** Refuse a vertex element that names a coordinate twice: the parsers of text and binary bodies pick different ones. */
+function assertOneOfEachAxis(buffer: ArrayBuffer): void {
+  const props = plyLayout(locatePlyHeader(buffer)?.text ?? '').elements.find((e) => e.name === 'vertex')?.properties ?? [];
+  const twice = ['x', 'y', 'z'].find((axis) => props.filter((p) => p.name === axis).length > 1);
+  if (twice) throw new LoadError('malformed-file', `malformed PLY: the vertex element names ${twice} more than once.`);
+}
+
+/**
+ * Where the last declared record of a binary body ends, or null when a type
+ * is unknown or a record runs past the body.
+ */
+function binaryBodyEnd(buffer: ArrayBuffer, bodyOffset: number, layout: PlyLayout): number | null {
+  const view = new DataView(buffer);
+  const littleEndian = layout.format === 'binary_little_endian';
+  let at = bodyOffset;
+  for (const el of layout.elements) {
+    // Scalars in a row are one step; a list is its length, then its items.
+    const steps: { skip: number; list?: { size: number; item: number; read: (at: number) => number } }[] = [{ skip: 0 }];
+    for (const p of el.properties) {
+      const size = fixedPropertySize(p.list ? p.list.countType : p.type);
+      if (size === null) return null;
+      if (!p.list) { steps[steps.length - 1].skip += size; continue; }
+      const item = fixedPropertySize(p.list.itemType);
+      if (item === null) return null;
+      steps.push({ skip: 0, list: { size, item, read: plyScalarReader(view, p.list.countType, littleEndian) } });
+    }
+    if (steps.length === 1) at += el.count * steps[0].skip;
+    else for (let r = 0; r < el.count; r++) for (const { skip, list } of steps) {
+      if (list) {
+        if (at + list.size > buffer.byteLength) return null;
+        const length = listLength(list.read(at));
+        if (length === null) return null;
+        at += list.size + length * list.item;
+      }
+      at += skip;
+    }
+    if (at > buffer.byteLength) return null;
+  }
+  return at;
+}
+
+/** What a binary PLY holds past its declared records: whole vertices when they come last, else bytes. Padding counts as none. */
+function pastDeclared(buffer: ArrayBuffer, bodyOffset: number | null, layout: PlyLayout, count: number): { readonly warning: string; readonly truncation?: Truncation } | null {
+  if (bodyOffset === null || !layout.format.startsWith('binary_')) return null;
+  const end = binaryBodyEnd(buffer, bodyOffset, layout);
+  if (end === null) return null;
+  const rest = new Uint8Array(buffer, end);
+  const last = layout.elements[layout.elements.length - 1];
+  const sizes = last?.name === 'vertex' ? last.properties.map((p) => (p.list ? null : fixedPropertySize(p.type))) : [null];
+  const stride = sizes.every((s) => s !== null) ? sizes.reduce<number>((a, s) => a + s!, 0) : 0;
+  const vertices = stride > 0 ? Math.floor(rest.length / stride) : 0;
+  if (rest.length < Math.max(stride, 8) || rest.every((b) => b === 0 || (b >= 9 && b <= 13) || b === 32)) return null;
+  const n = (v: number): string => v.toLocaleString('en-US');
+  if (vertices === 0) return { warning: `The PLY file goes on for ${n(rest.length)} bytes after the records its header declares. They were not read.` };
+  return {
+    truncation: { read: count, declared: count + vertices, lowCount: true },
+    warning: `The PLY header declares ${n(count)} ${count === 1 ? 'vertex' : 'vertices'}, but the file holds ${n(count + vertices)}. `
+      + `The last ${n(vertices)} ${vertices === 1 ? 'was' : 'were'} not read. Correct the vertex count in the header to open them.`,
+  };
 }
 
 /** Parse the element and property lines of a PLY header, in declaration order. */
@@ -689,6 +752,7 @@ function wideColours(
  */
 export async function loadPly(buffer: ArrayBuffer, name = 'cloud.ply'): Promise<PointCloud> {
   assertPlyCountsPlausible(buffer);
+  assertOneOfEachAxis(buffer);
   const badColour = assertAsciiPlyRecords(buffer);
   const input = plyParseInput(buffer);
   const mesh = await parse(input.buffer, PLYLoader, LOCAL_ONLY_LOADER_OPTIONS).catch((err: unknown) => {
@@ -796,10 +860,13 @@ export async function loadPly(buffer: ArrayBuffer, name = 'cloud.ply'): Promise<
   const stated = statedInHeader(headerText);
   const step = coarserFloat32Step(sourceFloat32, stated.length > 0 ? statedFloat32Step(stated, null, largestCoordinates(global)) : undefined);
   if (step) metadata = { ...metadata, sourceFloat32: step };
-  for (const w of [...fields.warnings, plyNotKeptWarning(inventory.notKept)]) metadata = withLoadWarning(metadata, w);
+  const past = pastDeclared(input.buffer, input.bodyOffset, layout, pointCount);
+  for (const w of [...fields.warnings, plyNotKeptWarning(inventory.notKept), past?.warning]) metadata = withLoadWarning(metadata, w);
+  if (past?.truncation) metadata = { ...metadata, truncation: past.truncation };
 
+  const positions = clean.positions;
   return new PointCloud({
-    positions: clean.positions,
+    positions,
     colors: clean.attributes.colors,
     rgb16: clean.attributes.rgb16,
     normals: clean.attributes.normals,
@@ -811,6 +878,6 @@ export async function loadPly(buffer: ArrayBuffer, name = 'cloud.ply'): Promise<
     origin: clean.origin,
     sourceFormat: 'ply',
     name,
-    metadata: withLoadWarning(metadata, clean.warning),
+    metadata: withUpReading(positions, withLoadWarning(metadata, clean.warning)),
   });
 }

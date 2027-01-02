@@ -40,8 +40,13 @@ export const CACHE_MAP_VERSION = 2;
  * records are selected. It is NOT the application version: a UI-only release must
  * not invalidate every cached index. Bump it only when a reused index built by
  * an older build could now be scientifically wrong, and note the reason here.
+ *
+ * 2: records stop where the extended records or waveform packets start, and the
+ * store states how many points the source holds past or short of its count. An
+ * index of version 1 can hold bytes of those records as points, and reads as
+ * the full file when it is not.
  */
-export const HEAVY_INGEST_SEMANTICS_VERSION = 1;
+export const HEAVY_INGEST_SEMANTICS_VERSION = 2;
 
 /** The map's file name in the OPFS root, beside the tile stores it points at. */
 export const CACHE_MAP_FILE = 'ooc-cache-map.json';

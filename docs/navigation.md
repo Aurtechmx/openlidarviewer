@@ -96,4 +96,4 @@ Frame and double-click focus glide the camera rather than snapping. Movement spe
 
 ## Up axis
 
-Navigation follows the up axis of the active scan. LAS, LAZ, E57, XYZ, PCD, PTX, PTS and PNTS files are Z-up, and so is a PLY or OBJ with a coordinate system. A PLY or OBJ with no coordinate system, and a glTF or GLB file, are Y-up. "Up" stays up and the horizon stays level.
+Navigation follows the up axis of the active scan. LAS, LAZ, E57, XYZ, PCD, PTX, PTS and PNTS files are Z-up, and so is a PLY or OBJ with a coordinate system. A glTF or GLB file is Y-up. For a PLY or OBJ with no coordinate system the axis is read from its points, and you can change it under Coordinate system. "Up" stays up and the horizon stays level.

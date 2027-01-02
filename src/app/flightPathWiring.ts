@@ -15,7 +15,7 @@ import { placeFlightPath } from './flightPathPlacement';
 import { activeScanFrame } from './activeScanFrame';
 import { FlightPathOverlay } from '../render/FlightPathOverlay';
 import { openFlightPathDialog } from '../ui/flightPathDialog';
-import { flightPathHeldBack, ownFlightPath } from './packagePictureHold';
+import { flightPathChanged, flightPathHeldBack, ownFlightPath } from './packagePictureHold';
 
 export interface FlightPathShell {
   readonly viewer: Viewer;
@@ -37,6 +37,10 @@ interface Held {
 }
 
 let held: Held | null = null;
+function setHeld(next: Held | null): void {
+  if (held !== next) flightPathChanged();
+  held = next;
+}
 // A pending CSV must never replace a newer path, a restored session, or a removal.
 let readVersion = 0;
 let shellRef: FlightPathShell | null = null;
@@ -71,7 +75,7 @@ ownFlightPath(() => { if (held && shellRef) place(shellRef, held); });
 /** Take the held path off the view. A CSV that is being read still opens. */
 function dropHeld(): void {
   held?.overlay.dispose();
-  held = null;
+  setHeld(null);
 }
 
 /** Take the held path off the view, and leave out a CSV that is being read. */
@@ -148,7 +152,7 @@ export function restoreFlightPathFromSession(shell: FlightPathShell, data: Sessi
   shellRef = shell;
   removeFlightPath();
   const h: Held = { name: data.name, path: flightPathFromSession(data), overlay: new FlightPathOverlay(shell.viewer.derivedLayerHost()), over: null, status: '' };
-  held = h;
+  setHeld(h);
   return place(shell, h);
 }
 
@@ -176,7 +180,7 @@ async function openFile(shell: FlightPathShell, file: File, signal?: AbortSignal
   if ('refusal' in path) return `${file.name}: ${path.refusal}`;
   removeFlightPath();
   const h: Held = { name: file.name, path, overlay: new FlightPathOverlay(shell.viewer.derivedLayerHost()), over: null, status: '' };
-  held = h;
+  setHeld(h);
   return place(shell, h);
 }
 

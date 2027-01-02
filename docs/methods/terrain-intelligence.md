@@ -14,7 +14,7 @@ results; its layout is on the user page.
 Contour and DEM export follow Export Readiness (Surface Quality gated by a
 known CRS and vertical datum), not Surface Quality alone. The panel speaks to
 data quality and fitness for use, not survey certification (see
-[What confidence means](#what-confidence-means-and-what-it-does-not)).
+[What confidence means](#what-confidence-means)).
 
 ## Shared contracts and the Dataset Intelligence card
 
@@ -60,7 +60,7 @@ composed by `analyseContours` (`src/terrain/contour/analyseContours.ts`).
    withheld point never helps decide its own ground membership (classifying
    inside the fold removes the optimism of classifying before the split).
    `calibrateConfidence.ts` recalibrates the reported confidence; see
-   [What confidence means](#what-confidence-means-and-what-it-does-not).
+   [What confidence means](#what-confidence-means).
 5. Evidence-graded contours (`contour/`). Marching-squares contouring,
    density-gated intervals, stitching, styling, confidence-aware smoothing,
    label placement, hypsometric colouring, and a shared feature model that
@@ -302,7 +302,7 @@ When and how the USGS density reference and the accuracy wording are left
 out (sample, drawn area, truncated file) is listed on the user page under
 [What the analysis was built from](../terrain-intelligence.md#what-the-analysis-was-built-from).
 
-## What confidence means (and what it does not)
+## What confidence means
 
 The per-cell confidence is fitted to measured error in the scan. Hold-out
 cross-validation (`validate/holdoutRmse.ts`) withholds a share of ground

@@ -106,8 +106,8 @@ const README_OPTS: Omit<DemReadmeOptions, 'result'> = {
 };
 
 /** Settle a gather the way the viewer does, then record its frame on the run's basis. */
-function basisFor(format: SourceFormat, crs: CrsInfo | null, points: Float32Array): AnalysedBasis {
-  const frame = settleTerrainGatherFrame([{ format, crs }], false, points);
+function basisFor(format: SourceFormat, crs: CrsInfo | null, points: Float32Array, mesh: { detected?: 'y' | 'z'; chosen?: 'y' | 'z' } = {}): AnalysedBasis {
+  const frame = settleTerrainGatherFrame([{ format, crs, ...mesh }], false, points);
   if (!frame || !frame.ok) throw new Error('gather declined');
   return withUpAxis(analysedBasisOf({ coverage: 'full', pointCount: 6000 }, 6000, 6000), frame.up, frame.basis);
 }
@@ -115,7 +115,9 @@ function basisFor(format: SourceFormat, crs: CrsInfo | null, points: Float32Arra
 const CASES: ReadonlyArray<readonly [string, () => AnalysedBasis, string]> = [
   ['a Z-up LAS with CRS metadata', () => basisFor('las', UTM13N, terrain()), 'Z (from metadata: format specification)'],
   ['a PLY under a CRS', () => basisFor('ply', UTM13N, terrain()), 'Z (from metadata: coordinate system)'],
-  ['a Y-up PLY with no CRS', () => basisFor('ply', null, yUpTerrain()), 'Y, rotated to Z for analysis (detected from point layout)'],
+  ['a Y-up PLY with no CRS', () => basisFor('ply', null, yUpTerrain(), { detected: 'y' }), 'Y, rotated to Z for analysis (detected from point layout)'],
+  ['a PLY turned by the user', () => basisFor('ply', null, yUpTerrain(), { chosen: 'y' }), 'Y, rotated to Z for analysis (chosen by the user)'],
+  ['a PLY whose points show no axis', () => basisFor('ply', null, yUpTerrain()), 'Y, rotated to Z for analysis (rule for the format; the points do not show it)'],
   ['a glTF with no CRS', () => basisFor('gltf', null, terrain()), 'Y, rotated to Z for analysis (from metadata: glTF specification)'],
 ];
 
@@ -132,7 +134,7 @@ describe('terrain exports record the up axis', () => {
   }
 
   it('the contour deliverable README states it under Analysis', () => {
-    const b = basisFor('ply', null, yUpTerrain());
+    const b = basisFor('ply', null, yUpTerrain(), { detected: 'y' });
     const m = buildContourPackageManifest({
       projectName: 'site',
       decision: { status: 'validated' } as never,
@@ -170,7 +172,7 @@ describe('the map sheet draws the up axis', () => {
     const pts: TerrainPoint[] = [];
     for (let x = 0; x <= 40; x += 1) for (let y = 0; y <= 30; y += 1) pts.push({ x, y, z: 100 + 0.4 * x + 2 * Math.sin(y / 5) });
     const r = analyseContours(pts, { cellSizeM: 1, crs: 'EPSG:32612', verticalDatum: 'EPSG:5703' } as never);
-    const provenance = buildExportProvenance(r, { verticalUnitToMetres: 1, analysedBasis: basisFor('ply', null, yUpTerrain()) });
+    const provenance = buildExportProvenance(r, { verticalUnitToMetres: 1, analysedBasis: basisFor('ply', null, yUpTerrain(), { detected: 'y' }) });
     const out: string[] = [];
     const orig = PDFPage.prototype.drawText;
     const spy = vi.spyOn(PDFPage.prototype, 'drawText').mockImplementation(function (this: PDFPage, text: string, o?: unknown) {

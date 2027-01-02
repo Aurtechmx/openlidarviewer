@@ -41,3 +41,17 @@ describe('LocalOocIndexerClient — already-aborted signal', () => {
     expect(constructed).toBe(0);
   });
 });
+
+describe('LocalOocIndexerClient: a checksum whose reply cannot be read', () => {
+  it('fails and ends its worker', async () => {
+    const ended: string[] = [];
+    class WorkerStub {
+      onmessageerror: (() => void) | null = null;
+      postMessage(): void { queueMicrotask(() => this.onmessageerror?.()); }
+      terminate(): void { ended.push('ended'); }
+    }
+    vi.stubGlobal('Worker', WorkerStub);
+    await expect(new LocalOocIndexerClient().digest({ file: fakeFile(), fileBytes: 16 })).rejects.toThrow('out-of-core indexer worker failed');
+    expect(ended).toEqual(['ended']);
+  });
+});

@@ -137,7 +137,7 @@ describe('a new save records the resolved up frame beside the format axis', () =
     const cloud = await site();
     const w = await open(memoryPort(), cloud, epsg);
     const deps = {
-      getViewer: () => ({ streamingCloud: null, measure: { unitSystem: 'metric', getMeasurements: () => [] }, annotate: { getAnnotations: () => [] } }) as never,
+      getViewer: () => ({ clouds: () => ['a'], getCloud: () => cloud, streamingCloud: null, measure: { unitSystem: 'metric', getMeasurements: () => [] }, annotate: { getAnnotations: () => [] } }) as never,
       activeCloud: () => cloud, analysedResult: () => null, verticalUnitToMetres: () => null, captureViewState: () => ({}) as never,
       savedViews: () => [], origin: () => cloud.sourceOrigin, crs: () => w.crs.current(), layerGroups: () => [], appVersion: 'test',
     } as unknown as SessionSnapshotDeps;

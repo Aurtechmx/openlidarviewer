@@ -36,7 +36,7 @@ import { derivedSupportText } from '../render/class/classifyCopy';
 import { producerClassesEditedInViewer, type ClassOriginFacts } from '../model/PointCloud';
 import { CLASSES_EDITED_IN_VIEWER_LABEL } from '../export/clearedClassNote';
 import { areaWords, RESIDENT_SET_REASON, type BasisHold } from '../terrain/export/analysedBasis';
-import { truncationOf } from '../io/truncation';
+import { truncationOf, type Truncation } from '../io/truncation';
 
 /** Surface-quality / fitness tier, mirroring terrainAssessment's axis. */
 export type FitnessTier = 'Good' | 'Preview' | 'Limited' | 'Blocked' | 'Unknown';
@@ -101,6 +101,8 @@ export interface ScanStoryInputs {
    * names the truncated file (see {@link storyCoverageFields}).
    */
   readonly coverageTruncated?: boolean;
+  /** The truncated file is a stream from disk, which gives no point export. */
+  readonly truncatedStream?: boolean;
   /** Georeferencing knowledge. */
   readonly crsKnown?: boolean;
   readonly datumKnown?: boolean;
@@ -229,6 +231,8 @@ export type StreamCounts = {
   readonly residentPointCount: number;
   readonly sourcePointCount: number | null;
   readonly octree: { readonly isComplete: boolean };
+  /** Set when the stream's file was not read whole (`StreamingSource.truncation`). */
+  readonly truncation?: Truncation | null;
 };
 
 /**
@@ -296,13 +300,13 @@ export function storyCoverageFields(
   activeCloud: object | null | undefined,
   stream: StreamCounts | null | undefined,
   runCoverage?: CoverageBucket,
-): Pick<ScanStoryInputs, 'coverageMode' | 'streamComplete' | 'coverageTruncated'> {
+): Pick<ScanStoryInputs, 'coverageMode' | 'streamComplete' | 'coverageTruncated' | 'truncatedStream'> {
   const coverageMode = storyCoverageFor(bucket, activeCloud, stream, runCoverage);
   const complete = !activeCloud && coverageMode === 'resident-only' && streamFullyLoaded(stream);
   // The summary files a truncated file under 'sampled' (or 'display-sample'
   // when also reduced for display); the cloud itself says it is truncated.
-  const truncated = activeCloud ? truncationOf(activeCloud as Parameters<typeof truncationOf>[0]) !== null : false;
-  return { coverageMode, ...(complete ? { streamComplete: true } : {}), ...(truncated ? { coverageTruncated: true } : {}) };
+  const truncated = activeCloud ? truncationOf(activeCloud as Parameters<typeof truncationOf>[0]) !== null : !!stream?.truncation;
+  return { coverageMode, ...(complete ? { streamComplete: true } : {}), ...(truncated ? { coverageTruncated: true, ...(activeCloud ? {} : { truncatedStream: true }) } : {}) };
 }
 
 /**
@@ -329,7 +333,8 @@ function truncatedRunNote(names: readonly string[] = []): string {
 const TRUNCATED_DISPLAY_SAMPLE = 'Truncated file, display sample';
 
 /** The scope line by what the source really is: only a stream "streams". */
-export function scopeItem(mode: ScanStoryInputs['coverageMode'], streamComplete?: boolean, truncated = false): string {
+export function scopeItem(mode: ScanStoryInputs['coverageMode'], streamComplete?: boolean, truncated = false, truncatedStream = false): string {
+  if (truncated && truncatedStream) return 'Truncated file: figures describe the points read, and no points can be exported at full resolution.';
   if (truncated && mode === 'display-sample') return `${TRUNCATED_DISPLAY_SAMPLE}: tick Convert at full resolution to write every point read.`;
   if (truncated) return 'Truncated file: only the points read are written. Open the complete file for the whole dataset.';
   if (mode === 'resident-only' && streamComplete) {
@@ -604,8 +609,8 @@ export function buildExportHealth(i: ScanStoryInputs): ExportHealth {
   // Scope — what slice of the cloud the figures describe.
   let scope: { value: string; tier: HealthTier };
   const truncated = truncatedScan(i);
-  // A clipped full-resolution read of a stream: the point export holds every point in the box.
-  const pointFullRead = !truncated && i.coverageMode === 'resident-only' && !i.streamComplete
+  // A clipped full-resolution read of a stream: the point export holds every point in the box, unless the file was not read whole.
+  const pointFullRead = i.coverageTruncated !== true && i.coverageMode === 'resident-only' && !i.streamComplete
     && i.pointExportFullRead === true && i.terrainBasisHold !== 'area';
   if (truncated) {
     scope = { value: i.coverageMode === 'display-sample' ? TRUNCATED_DISPLAY_SAMPLE : 'Truncated file', tier: 'caution' };
@@ -729,7 +734,7 @@ export function buildExportHealth(i: ScanStoryInputs): ExportHealth {
     if (i.surfaceTier !== undefined && i.surfaceTier !== 'Unknown' && i.surfaceTier !== 'Blocked') limit(STREAMED_TERRAIN_ITEM);
   } else if (scope.tier === 'caution') {
     items.push({
-      text: scopeItem(i.coverageMode, i.streamComplete, truncated),
+      text: scopeItem(i.coverageMode, i.streamComplete, truncated, i.truncatedStream),
       wrong: false,
       ...(i.coverageMode === 'display-sample' ? { remedy: 'full-resolution' as const } : {}),
     });

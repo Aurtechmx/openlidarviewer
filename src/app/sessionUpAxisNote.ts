@@ -15,6 +15,7 @@ import type { SessionUpFrame } from '../io/session';
 const BASIS_TEXT: Record<SessionUpFrame['basis'], string> = {
   specification: 'its format specification',
   crs: 'its coordinate system',
+  chosen: 'your choice',
   detected: 'its point layout',
   explicit: 'the rule for its format with no coordinate system',
   unresolved: 'no resolved frame',

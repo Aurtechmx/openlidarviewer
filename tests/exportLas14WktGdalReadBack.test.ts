@@ -11,7 +11,6 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { spawnSync } from 'node:child_process';
 import { convertCloud } from '../src/convert/convertCloud';
 import { writeLas } from '../src/convert/writeLas';
 import { epsgCrsKind } from '../src/convert/epsg';
@@ -19,7 +18,7 @@ import { metresPerLinearUnit } from '../src/io/crs';
 import { projectedWktCodes, wktForEpsg } from '../src/io/epsgWkt';
 import { parseLasHeader } from '../src/io/lasHeader';
 import { PointCloud } from '../src/model/PointCloud';
-import { GDAL_PYTHON, gdalPythonEnv, requireGdalTools } from './helpers/requireGdal';
+import { requireGdalTools, runGdalPython } from './helpers/requireGdal';
 
 /** Code and the PROJECTION its WKT1 names. */
 const CASES: ReadonlyArray<readonly [number, string]> = [
@@ -171,9 +170,9 @@ describe('LAS 1.4 from a GeoKey-only scan', () => {
 
   it.skipIf(!HAS_GDAL)('GDAL and pyproj read each WKT as the same code, unit and projection', () => {
     const input = Object.fromEntries([...written].map(([code, w]) => [code, wktRecord(w.las14.file!.bytes)]));
-    const run = spawnSync(GDAL_PYTHON, ['-I', '-c', READER], { input: JSON.stringify(input), encoding: 'utf8', env: gdalPythonEnv(), maxBuffer: 16 * 1024 * 1024 });
+    const run = runGdalPython(READER, JSON.stringify(input));
     expect(run.stderr).toBe('');
-    const read = JSON.parse(run.stdout) as Record<string, Record<string, unknown>>;
+    const read = JSON.parse(run.stdout.toString()) as Record<string, Record<string, unknown>>;
     for (const [code] of CASES) {
       const r = read[code];
       expect([r.gdalCode, r.pyprojCode, r.sameProjection], `EPSG:${code}`).toEqual([`EPSG:${code}`, `EPSG:${code}`, true]);
@@ -185,9 +184,9 @@ describe('LAS 1.4 from a GeoKey-only scan', () => {
 
   it.skipIf(!HAS_GDAL)('every projected WKT places a position where its code does', () => {
     const input = JSON.stringify(Object.fromEntries(projectedWktCodes().map((c) => [c, wktForEpsg(c)])));
-    const run = spawnSync(GDAL_PYTHON, ['-I', '-c', PLACE], { input, encoding: 'utf8', env: gdalPythonEnv(), maxBuffer: 16 * 1024 * 1024 });
+    const run = runGdalPython(PLACE, input);
     expect(run.stderr).toBe('');
-    const read = JSON.parse(run.stdout) as { compared: number; unknown: number[]; moved: number[] };
+    const read = JSON.parse(run.stdout.toString()) as { compared: number; unknown: number[]; moved: number[] };
     expect(read.moved).toEqual([]);
     expect(read.compared).toBeGreaterThan(5000);
   }, 120_000);

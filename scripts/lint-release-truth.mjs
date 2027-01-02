@@ -118,6 +118,15 @@ export function collectReleaseTruthProblems(read) {
     }
   }
 
+  // ── 1b. Links on the release page ──────────────────────────────────────────
+  // The notes of a stable version are the text of its GitHub release page,
+  // where a link relative to docs/releases/ leads nowhere.
+  if (!currentPre) {
+    for (const m of (read(RELEASE_NOTES) ?? '').matchAll(/\]\((?!https?:\/\/|#|mailto:)([^)\s]+)\)/g)) {
+      problems.push(`${RELEASE_NOTES} links to "${m[1]}"; the release page needs the full address at the v${version} tag.`);
+    }
+  }
+
   // ── 2. Present-tense prior-release identifiers in current truth docs ───────
   // Runs for STABLE versions too: a stable doc saying "DISABLED in alpha.3"
   // is a present-tense claim about a superseded release — the exact blind

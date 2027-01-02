@@ -418,6 +418,11 @@
 .olv-data-row-go {
   color: var(--text-dim);
 }
+/* The texts change while a scan loads. A press lands on the button, so its click is kept when they do. */
+.olv-data-row > *,
+.olv-data-class-toggle > * {
+  pointer-events: none;
+}
 .olv-data-class-section[hidden] { display: none; }
 .olv-data-class-toggle,
 .olv-data-class-open,

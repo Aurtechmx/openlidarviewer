@@ -12,7 +12,8 @@ import { clearTerrainCoreCache } from '../src/terrain/contour/terrainCoreCache';
 import { recordAnalysisInputs } from '../src/io/streamedClouds';
 import { installRecordingDom } from './helpers/recordingDom';
 import { gentlePlane, scanFacts, terrainRunnerHarness } from './helpers/terrainRunnerHarness';
-import type { AnalysedBasis } from '../src/terrain/export/analysedBasis';
+import { analysedBasisLine, type AnalysedBasis } from '../src/terrain/export/analysedBasis';
+import type { Truncation } from '../src/io/truncation';
 
 beforeAll(installRecordingDom);
 
@@ -74,6 +75,78 @@ describe('the runner states the basis against the scans read', { timeout: 120_00
     expect(b?.declaredPointCount).toBe(5_200_000);
     expect(b?.scanCount).toBe(2);
     expect(b?.coverage).toBe('resident-only');
+  });
+
+  it('a stream of a truncated file is set against the points the file declares or holds, whichever is more', async () => {
+    let basis: AnalysedBasis | undefined;
+    const lineFor = async (sourcePointCount: number, truncation: Truncation | null): Promise<string> => {
+      const h = terrainRunnerHarness({
+        getScanFacts: () => ({ ...scanFacts('resident-only', 'streaming'), pointCount: sourcePointCount }),
+        class2Ground: true, layers: {}, streamingCloud: { sourcePointCount, truncation, renderOrigin: [500_000, 4_500_000, 0], dataBounds: () => [0, 0, 0, 2_000, 2_000, 100] },
+      });
+      await h.runner.run();
+      basis = h.frames[0]?.analysedBasis;
+      return analysedBasisLine(basis);
+    };
+    // The run reads 400 points. All of the points read from the file, as a loaded file states it.
+    expect(await lineFor(400, { read: 400, declared: 1000, lowCount: true })).toBe('400 of 1,000 points (truncated file); whole-dataset support not claimed');
+    expect(basis?.readPointCount).toBe(400);
+    // No total is stated when only the fewest points the file can hold are known.
+    expect(await lineFor(400, { read: 400, declared: 1000, lowCount: true, atLeast: true })).toBe('400 points (truncated file); whole-dataset support not claimed');
+    // A part of them.
+    expect(await lineFor(900, { read: 900, declared: 1000 })).toBe('400 of 1,000 points (resident streaming set); whole-dataset support not claimed');
+    // A whole file.
+    expect(await lineFor(900, null)).toBe('400 of 900 points (resident streaming set); whole-dataset support not claimed');
+  });
+
+  it('a loaded file whose header declares too few points is set against the points it holds', async () => {
+    const lineFor = async (truncation: Truncation): Promise<string> => {
+      const n = gentlePlane().length / 3;
+      const scan = { pointCount: n, declaredPointCount: n, metadata: { truncation } };
+      const h = terrainRunnerHarness({ getScanFacts: () => ({ ...scanFacts('partial'), pointCount: n }), class2Ground: true, layers: { 'scan-1': scan } });
+      await h.runner.run();
+      return analysedBasisLine(h.frames[0]?.analysedBasis);
+    };
+    const n = gentlePlane().length / 3;
+    expect(await lineFor({ read: n, declared: 1000, lowCount: true })).toBe(`${n} of 1,000 points (truncated file); whole-dataset support not claimed`);
+    expect(await lineFor({ read: n, declared: 1000, lowCount: true, atLeast: true })).toBe(`${n} points (truncated file); whole-dataset support not claimed`);
+  });
+
+  it('a truncated stream beside the active scan counts with the points its file holds', async () => {
+    const n = gentlePlane().length / 3;
+    const h = terrainRunnerHarness({
+      getScanFacts: () => ({ ...scanFacts('full'), pointCount: A.pointCount }), class2Ground: true, layers: { 'scan-1': A },
+      streamingCloud: { sourcePointCount: 1_000_000, truncation: { read: 1_000_000, declared: 5_000_000, lowCount: true } },
+      gather: () => {
+        const positions = gentlePlane();
+        recordAnalysisInputs(positions, { files: [], streamed: true });
+        return {
+          positions, classification: new Uint8Array(n).fill(2), groundIsDerived: false, residentOnly: false, sampled: false, totalPoints: n,
+          sourceUpAxis: 'z' as const, withheldExcluded: true, withheldExcludedCount: 0, sourceEpochs: { 'scan-1': 0 },
+        };
+      },
+    });
+    await h.runner.run();
+    expect(h.frames[0]?.analysedBasis?.declaredPointCount).toBe(5_200_000);
+  });
+
+  it('a part of a truncated stream read with a loaded scan stays a part, however many points the two give', async () => {
+    const n = gentlePlane().length / 3;
+    const h = terrainRunnerHarness({
+      getScanFacts: () => ({ ...scanFacts('resident-only', 'streaming'), pointCount: n - 100 }), class2Ground: true, layers: { 'scan-2': B },
+      streamingCloud: { sourcePointCount: n - 100, truncation: { read: n - 100, declared: 1_000 }, renderOrigin: [500_000, 4_500_000, 0], dataBounds: () => [0, 0, 0, 2_000, 2_000, 100] },
+      gather: () => {
+        const positions = gentlePlane();
+        recordAnalysisInputs(positions, { files: [], streamed: true });
+        return {
+          positions, classification: new Uint8Array(n).fill(2), groundIsDerived: false, residentOnly: true, sampled: false, totalPoints: n,
+          sourceUpAxis: 'z' as const, withheldExcluded: true, withheldExcludedCount: 0, sourceEpochs: { 'scan-2': 0 },
+        };
+      },
+    });
+    await h.runner.run();
+    const basis = h.frames[0]?.analysedBasis;
+    expect(basis).toMatchObject({ coverage: 'resident-only', declaredPointCount: 1_001_000, scanCount: 2 });
   });
 
   it('a stream read alone while a static scan is active and hidden: the stream\'s total', async () => {

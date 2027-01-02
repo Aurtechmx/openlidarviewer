@@ -50,6 +50,9 @@ The viewer is built on these open-source projects:
 - three.js: the WebGPU/WebGL rendering engine
 - loaders.gl: glTF, OBJ and PLY parsing (LAS is parsed by the project's own reader)
 - laz-perf: LAZ decoding
+- las-laz-js: the LAZ writer for exports
+- Draco (draco3d): decodes Draco-compressed glTF and 3D Tiles points
+- meshoptimizer: decodes meshopt-compressed glTF, from the copies in three.js and loaders.gl
 - proj4js: coordinate-system transforms
 - pdf-lib: the PDF reports
 - fontkit (@pdf-lib/fontkit): embeds the export sheets' fonts in their PDFs

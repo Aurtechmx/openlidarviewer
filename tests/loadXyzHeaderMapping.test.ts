@@ -205,12 +205,12 @@ const ROWS: readonly Row[] = [
   {
     name: '# Time x y over three columns is a header with no height',
     text: `# Time x y\n${WS}`,
-    refused: 'The header names x and y but no height column (found: Time, x, y). Name the height column z or elevation.',
+    refused: 'The comment (Time, x, y) names x and y but no height column. Name the height column z or elevation. If the comment does not list the columns, remove it.',
   },
   {
     name: '# id x_ft y_ft z_ft',
     text: `# id x_ft y_ft z_ft\n${FT_WS}`,
-    refusedWith: 'The header names x_ft, y_ft and z_ft with a unit (ft)',
+    refusedWith: 'The comment (id, x_ft, y_ft, z_ft) names x_ft, y_ft and z_ft with a unit (ft)',
   },
   { name: '# id east north up', text: `# id east north up\n${FT_WS}`, refusedWith: 'and id is not a coordinate' },
 

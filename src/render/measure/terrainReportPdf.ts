@@ -189,11 +189,17 @@ async function buildTerrainReportPdfStyled(
   // ── Title + subtitle ─────────────────────────────────────────────────────
   text(content.subtitle, M, y - 12, 11, bold, DIM);
   y -= 18;
-  // A long scan name shrinks to the page width rather than running off it.
+  // A long scan name shrinks to the page width, and at the smallest size goes
+  // on the next line.
   const titleW = PW - 2 * M;
   let titleSize = 20;
   while (titleSize > 11 && bold.widthOfTextAtSize(safe(content.title), titleSize) > titleW) titleSize -= 1;
-  text(content.title, M, y - 18, titleSize, bold, INK);
+  const titleLines = bold.widthOfTextAtSize(safe(content.title), titleSize) > titleW
+    ? wrapReportField(content.title, bold, titleSize, titleW, false) : [content.title];
+  titleLines.forEach((line, i) => {
+    if (i > 0) { y -= 14; ensure(26); }
+    text(line, M, y - 18, titleSize, bold, INK);
+  });
   y -= 26;
   page.drawLine({ start: { x: M, y }, end: { x: PW - M, y }, thickness: 1, color: FRAME });
   y -= 20;
@@ -292,6 +298,8 @@ async function buildTerrainReportPdfStyled(
   // stamp to ~27, pushing the tail below y = 0 and through the bold note).
   // Long lines wrap with a hanging indent instead of leaving the sheet, and
   // the whole block moves to a fresh page when the body cursor sits inside it.
+  // A block longer than the page goes on to the next one, clear of the note's
+  // slot on each.
   const footerW = PW - 2 * M;
   const rows = kit ? provenanceRows(content.provenanceLines, footerW, kit) : [];
   const stamp = content.provenanceLines.flatMap((line) =>
@@ -306,24 +314,28 @@ async function buildTerrainReportPdfStyled(
   const noteTop = M - 4 + (note.length - 1) * NOTE_LEAD;
   // First stamp baseline: as low as possible while every line clears the note.
   let fy0 = kit ? noteTop + 22 + provenanceHeight(rows) : noteTop + 16 + (stamp.length - 1) * STAMP_LEAD;
-  let headed = false;
+  const head = (title: string | null): void => {
+    if (title) text(title, M, fy0 + 20, 12, bold, INK);
+    page.drawLine({ start: { x: M, y: fy0 + 12 }, end: { x: PW - M, y: fy0 + 12 }, thickness: kit ? 0.5 : 0.75, color: FRAME });
+  };
+  const nextStampPage = (): void => {
+    newPage();
+    fy0 = y - 20;
+    head(`${words.say('hProvenance')}${words.say('continued')}`);
+  };
   if (y - 16 < fy0 + (kit ? 32 : 12)) {
     newPage();
     // Light and Dark: a page that holds only the stamp opens with a heading
     // and sets the stamp from the top, so it reads as the provenance page
-    // rather than an empty page with a footer. Classic keeps its layout.
-    if (kit) {
-      fy0 = y - 20;
-    }
+    // rather than an empty page with a footer. Classic keeps its layout while
+    // the stamp fits on the page.
+    fy0 = kit ? y - 20 : Math.min(fy0, y - 20);
   }
-  if (kit) {
-    text(words.say('hProvenance'), M, fy0 + 20, 12, bold, INK);
-    headed = true;
-  }
-  page.drawLine({ start: { x: M, y: fy0 + 12 }, end: { x: PW - M, y: fy0 + 12 }, thickness: headed ? 0.5 : 0.75, color: FRAME });
+  head(kit ? words.say('hProvenance') : null);
   let fy = fy0;
-  if (kit) drawProvenanceRows(page, rows, M, fy - 2, kit);
+  if (kit) drawProvenanceRows({ page, y: fy - 2 }, rows, M, kit, noteTop + 20, () => { nextStampPage(); return { page, y: fy0 - 2 }; });
   else for (const s of stamp) {
+    if (fy < noteTop + 16) { nextStampPage(); fy = fy0; }
     text(s.seg, s.x, fy, STAMP_SIZE, font, DIM);
     fy -= STAMP_LEAD;
   }

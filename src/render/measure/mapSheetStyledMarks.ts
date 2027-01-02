@@ -8,7 +8,7 @@ import type { PDFDocument, PDFFont, PDFPage } from 'pdf-lib';
 import type { SheetFonts } from '../../export/sheetKit/fonts';
 import { supportWord, type SheetMeasurement } from '../../export/sheetKit/sheetMeasurement';
 import { SHEET_SCALE, SHEET_SPACE, SHEET_TYPE, type SheetRgb, type SheetTokens } from '../../export/sheetKit/tokens';
-import { drawFooter, drawPaper, drawSectionLabel, sectionLabelHeight, sheetText, wrapSheetText } from '../../export/sheetKit/primitives';
+import { drawFooter, drawPaper, drawSectionLabel, sectionLabelHeight, sheetText, wrapSheetText, wrapWithin } from '../../export/sheetKit/primitives';
 import type { AnnotationReportRow } from './annotationReportTable';
 import type { MapSheetWords } from '../../export/localizeMapSheet';
 import type { MapSheetKey } from '../../i18n/deliverables/mapSheet';
@@ -55,7 +55,7 @@ export function measurementLines(
   const tw = w - LETTER_W * k;
   ms.forEach((m, i) => {
     const lines: Array<[string, PDFFont, SheetRgb]> = [];
-    for (const ln of wrapSheetText(m.name, f.sansBold, sz, tw, f)) lines.push([ln, f.sansBold, t.ink]);
+    for (const ln of wrapWithin(m.name, f.sansBold, sz, tw, f)) lines.push([ln, f.sansBold, t.ink]);
     for (const ln of wrapSheetText(words.value(m.value), f.mono, sz, tw, f)) lines.push([ln, f.mono, t.ink]);
     for (const ln of wrapSheetText(words.say('support', { t_word: m.support ?? supportWord(m.grade) }), f.sans, sz, tw, f)) lines.push([ln, f.sans, m.grade === 'green' ? t.dim : t.warn]);
     for (const note of m.notes) for (const ln of wrapSheetText(words.translate(note), f.sans, sz, tw, f)) lines.push([ln, f.sans, t.dim]);
@@ -97,7 +97,7 @@ export function annotationLines(
     for (const r of group) {
       // A cut note already ends in its ellipsis (annotationReportTable.ts).
       const body = r.note ? `${r.title}: ${r.note}` : r.title;
-      wrapSheetText(`${r.index}. ${body}`, f.sans, sz, w - 8 * k, f).forEach((ln, j) => out.push({ label: null, text: ln, font: f.sans, color: t.ink, indent: 8, gap: 0, start: j === 0 }));
+      wrapWithin(`${r.index}. ${body}`, f.sans, sz, w - 8 * k, f).forEach((ln, j) => out.push({ label: null, text: ln, font: f.sans, color: t.ink, indent: 8, gap: 0, start: j === 0 }));
     }
   }
   return out;

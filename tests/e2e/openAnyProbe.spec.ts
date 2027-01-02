@@ -10,7 +10,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { suppressOnboardingTour, useAdvancedInspector } from './helpers';
+import { suppressOnboardingTour, useAdvancedInspector, waitForLoadIdle } from './helpers';
 
 // These specs drive the Inspector's Advanced sections.
 test.beforeEach(async ({ page }) => useAdvancedInspector(page));
@@ -24,6 +24,7 @@ async function drop(page: Page, bytes: number[], name: string): Promise<void> {
     },
     [bytes, name] as const,
   );
+  await waitForLoadIdle(page);
   await page.dispatchEvent('body', 'drop', { dataTransfer });
 }
 
@@ -143,6 +144,7 @@ test('unreadable bytes get the open advice and keep the loaded scene', async ({ 
     dt.items.add(new File([b], 'survey.dat'));
     return dt;
   });
+  await waitForLoadIdle(page);
   await page.dispatchEvent('body', 'drop', { dataTransfer });
 
   await expect(page.locator('.olv-toast')).toHaveClass(/olv-toast-error/, { timeout: 30_000 });

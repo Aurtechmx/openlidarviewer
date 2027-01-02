@@ -77,7 +77,9 @@ test('dragging the resize corner of a profile chart redraws it before the releas
     expect(box).toEqual(before);
   }).toPass({ timeout: 60_000 });
   const { height } = box;
-  const corner = { x: box.x + box.width - 4, y: box.y + box.height - 4 };
+  // Inside the chart's 4 px side padding: a press on the drawing would hold the redraw back.
+  const corner = { x: box.x + box.width - 2, y: box.y + box.height - 4 };
+  expect(await chart.evaluate((el, p) => document.elementFromPoint(p.x, p.y) === el, corner), 'the press is on the chart box').toBe(true);
   await page.mouse.move(corner.x, corner.y);
   await page.mouse.down();
   await page.mouse.move(corner.x, corner.y - 40, { steps: 5 });

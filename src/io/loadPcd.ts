@@ -49,7 +49,7 @@ import {
 } from '../model/OrganizedRange';
 import type { AcquisitionStationSet } from '../model/AcquisitionStations';
 import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID } from '../model/PointCloud';
-import { pcdFieldWiderThanFloat32, readPcdColumns, type PcdBodyLayout } from './pcdColumns';
+import { pcdFieldWiderThanFloat32, readPcdColumns, walkPcdLzf, type PcdBodyLayout } from './pcdColumns';
 import { pcdExtraFields, pcdFieldInventory, pcdScanColumns } from './pcdScanFields';
 import { pcdLabelChannel } from './pcdLabels';
 import { pcdIntensityStore, pcdLoaderIntensity } from './pcdIntensity';
@@ -413,6 +413,18 @@ function assertPcdSizesPlausible(buffer: ArrayBuffer, facts: PcdHeaderFacts | nu
   if (facts.data !== 'ascii' && points > 0 && (rowSize <= 0 || facts.sizes.length < declared)) {
     fail('the header declares no positive SIZE for each of its fields, so no record size can be derived.');
   }
+  if (facts.data === 'binary' || facts.data === 'binary_compressed') {
+    // Without a COUNT line every field has one value. A list that is too short gives no record size.
+    if (facts.counts.length !== declared || facts.sizes.length !== declared || facts.types.length !== declared) {
+      fail('SIZE, TYPE and any COUNT line must each have one entry per field.');
+    }
+    for (const name of ['x', 'y', 'z']) {
+      const i = facts.fields.indexOf(name);
+      if (i < 0 || i !== facts.fields.lastIndexOf(name) || facts.counts[i] !== 1) {
+        fail(`one scalar ${name} coordinate per point is required.`);
+      }
+    }
+  }
   // An ascii body is deliberately NOT refused on POINTS: PCDLoader walks the
   // text lines, never POINTS, and the f64 re-read sizes its buffers from the
   // rows it counts, so a lying POINTS degrades to the rows present at a cost
@@ -434,10 +446,26 @@ function assertPcdSizesPlausible(buffer: ArrayBuffer, facts: PcdHeaderFacts | nu
     if (decompressed > compressed * LZF_MAX_EXPANSION) {
       fail(`the chunk claims to inflate ${compressed} bytes to ${decompressed}, beyond what LZF can produce.`);
     }
-    if (points * rowSize > decompressed) {
-      fail(`POINTS ${points} × ${rowSize}-byte records exceed the ${decompressed}-byte decompressed chunk.`);
+    // The chunk holds one field after another, and each field starts at a multiple of POINTS:
+    // with another count every field after the first would be read from the wrong place.
+    if (points * rowSize !== decompressed) {
+      fail(`POINTS ${points} × ${rowSize}-byte records do not match the ${decompressed}-byte decompressed chunk.`);
+    }
+    if (!walkPcdLzf(new Uint8Array(buffer, facts.bodyOffset + 8, compressed), decompressed)) {
+      fail('the LZF data does not produce the declared number of point bytes.');
     }
   }
+}
+
+/**
+ * Whole records a binary body holds after the declared POINTS. Some writers pad
+ * the end of a file, so a rest of zeros and white space counts as none.
+ */
+function recordsBeyondPoints(buffer: ArrayBuffer, facts: PcdHeaderFacts): number {
+  const rowSize = facts.sizes.reduce((sum, size, i) => sum + size * (facts.counts[i] ?? 1), 0);
+  const rest = new Uint8Array(buffer, facts.bodyOffset + facts.points * rowSize);
+  const padding = (b: number): boolean => b === 0 || b === 9 || b === 10 || b === 13 || b === 32;
+  return rest.length >= rowSize && !rest.every(padding) ? Math.floor(rest.length / rowSize) : 0;
 }
 
 export function loadPcd(buffer: ArrayBuffer, name = 'cloud.pcd'): Promise<PointCloud> {
@@ -772,6 +800,20 @@ function loadPcdSync(input: ArrayBuffer, name: string): PointCloud {
       `The PCD header declares ${declaredTotal.toLocaleString('en-US')} point${declaredTotal === 1 ? '' : 's'}, ` +
         `but the file holds ${count.toLocaleString('en-US')} rows. All rows were read.`,
     );
+  } else if (facts && facts.data === 'binary') {
+    const beyond = recordsBeyondPoints(buffer, facts);
+    if (beyond > 0) {
+      const truncation: Truncation = { read: count - clean.excludedCount, declared: count + beyond - clean.excludedCount, lowCount: true };
+      metadata = {
+        ...withLoadWarning(
+          metadata,
+          `The PCD header declares ${count.toLocaleString('en-US')} point${count === 1 ? '' : 's'}, but the file holds ` +
+            `${(count + beyond).toLocaleString('en-US')} records. The last ${beyond.toLocaleString('en-US')} ` +
+            `${beyond === 1 ? 'was' : 'were'} not read. Correct WIDTH, HEIGHT and POINTS in the header to open them.`,
+        ),
+        truncation,
+      };
+    }
   }
 
   // Sanitation compacts survivors, so any drop shifts every record index after

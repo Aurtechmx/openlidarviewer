@@ -10,9 +10,13 @@
 // `viewer` (lazy, null until its chunk resolves), the `viewerReady` flag, and
 // the `activeId` selection — are read through getters so the coordinator always
 // sees current values without a top-level `viewer.*` dereference in main.ts.
+import { chooseMeshUp, restoreMeshUpChoices, settleMeshUp, type MeshUpAxis, type MeshUpChoice, type MeshUpSource } from '../model/meshUp';
+import { upAxisControlOf, upAxisNotice, type UpAxisControl, type UpAxisNotice, type UpAxisSection } from './upAxisControl';
+import { layerUpFrameOf } from './layerUpFrames';
 import type { PointCloud } from '../model/PointCloud';
 import type { Viewer } from '../render/Viewer';
 import { datasetIdentity, resolveLayerCrs, type OverrideSuggestion } from '../geo/CrsService';
+import { upVectorOf } from '../geo/frame/layerUpFrame';
 import type { CrsInfo } from '../io/crs';
 import type { UnreadRecord } from '../io/sourceSpectral';
 import { type CrsSource } from '../geo/CoordinateTypes';
@@ -106,6 +110,12 @@ export interface CrsSuggestionActions {
 }
 
 export interface CrsCoordinator {
+  /** The up axis of the active loaded scan for the Coordinate system section; null when the file or its CRS settles it. */
+  upAxisSection(): UpAxisSection | null;
+  /** What to say about the up axis of the scan just opened, with the other axis as an action; null when there is nothing to check. */
+  newScanUpAxis(): UpAxisNotice | null;
+  /** Take the up axes a session saved; when one moves the axis of an open scan, the results computed along the old axis are out of date. */
+  restoreUpChoices(choices: readonly MeshUpChoice[]): void;
   /**
    * Resolve a `CrsInfo` (from LAS/LAZ VLR, COPC, or EPT) + an optional
    * persisted user override into a single `ResolvedCrs` for the Inspector.
@@ -220,15 +230,22 @@ export function createCrsCoordinator(deps: CrsCoordinatorDeps): CrsCoordinator {
     const state = crsService.correctionPending(cloud) ? 'pending|' : crsService.correctionUnverified(cloud) ? 'unverified|' : '';
     return `${state}${JSON.stringify(resolveLayerCrs(crsService, cloud))}`;
   }
+  /** The open loaded scans; none before the viewer is ready. */
+  function openScans(): PointCloud[] {
+    if (!isViewerReady()) return [];
+    const viewer = getViewer() as Partial<Pick<Viewer, 'clouds' | 'getCloud'>> | null;
+    if (typeof viewer?.clouds !== 'function' || typeof viewer.getCloud !== 'function') return [];
+    const getCloud = viewer.getCloud.bind(viewer);
+    return viewer.clouds().flatMap((id) => getCloud(id) ?? []);
+  }
   /** Record every open layer's frame, except of those read from `except`; true when any differs from the last record. */
   function rejudgeLayers(except?: File): boolean {
-    if (!isViewerReady()) return false;
-    const viewer = getViewer() as Partial<Pick<Viewer, 'clouds' | 'getCloud'>> | null;
-    if (typeof viewer?.clouds !== 'function' || typeof viewer.getCloud !== 'function') return false;
     let changed = false;
-    for (const id of viewer.clouds()) {
-      const cloud = viewer.getCloud(id);
-      if (!cloud || (except && cloudFileOf(cloud) === except)) continue;
+    for (const cloud of openScans()) {
+      if (except && cloudFileOf(cloud) === except) continue;
+      // A choice of up axis held for the file applies from the moment the scan
+      // is added, with its fingerprint, so taking it up here moves no axis.
+      settleMeshUp(cloud);
       const key = layerFrameKey(cloud);
       if (judged.get(cloud) !== key) { changed = changed || judged.has(cloud); judged.set(cloud, key); }
     }
@@ -410,6 +427,48 @@ export function createCrsCoordinator(deps: CrsCoordinatorDeps): CrsCoordinator {
     currentStreaming = null;
     resolveStatic(cloud);
     afterRefresh();
+  }
+
+  /** The up axis of the active loaded scan, when it is the user's to choose. */
+  function upAxisControl(): UpAxisControl | null {
+    return currentStatic ? upAxisControlOf(currentStatic, crsService.current()) : null;
+  }
+
+  function upAxisSection(): UpAxisSection | null {
+    const control = upAxisControl();
+    return control && { ...control, choose: chooseUpAxis };
+  }
+
+  function chooseUpAxis(axis: MeshUpAxis | null): void {
+    if (!currentStatic || !upAxisControl()) return;
+    const scan = currentStatic as MeshUpSource;
+    changeUpChoices(() => { chooseMeshUp(scan, axis); return true; });
+  }
+
+  /** The up axis each open scan resolves to. */
+  function upAxes(): Map<object, string> {
+    const scans = new Set([...(currentStatic ? [currentStatic as PointCloud] : []), ...openScans()]);
+    return new Map([...scans].map((scan) => [scan, upVectorOf(layerUpFrameOf(crsService, scan, scan === currentStatic)).join()]));
+  }
+
+  /**
+   * Change the choices of up axis; `change` says whether one differs. When the
+   * axis of an open scan moves, results computed along the old one are out of
+   * date, as after a CRS change. Otherwise only what names the choice is drawn again.
+   */
+  function changeUpChoices(change: () => boolean): void {
+    const before = upAxes();
+    if (!change()) return;
+    if ([...upAxes()].some(([scan, axis]) => before.get(scan) !== axis)) crsService.noteLayerFramesChanged();
+    else crsService.announce();
+    layerFramesChanged?.();
+  }
+
+  function newScanUpAxis(): UpAxisNotice | null {
+    const scan = currentStatic;
+    const section = upAxisSection();
+    // The button acts on the scan it was offered for.
+    return section && upAxisNotice({ ...section, choose: (axis) => { if (currentStatic === scan) chooseUpAxis(axis); } });
   }
 
   function refreshCrsForStreamingCloud(cloud: StreamedCloud): void {
@@ -598,6 +657,9 @@ export function createCrsCoordinator(deps: CrsCoordinatorDeps): CrsCoordinator {
     refreshCrsForStreamingCloud,
     streamSceneChanged,
     handleCrsOverride,
+    upAxisSection,
+    newScanUpAxis,
+    restoreUpChoices: (choices) => changeUpChoices(() => restoreMeshUpChoices(choices)),
     clearDatasetKey,
     forgetLayer,
     confirmHeaderCrs,

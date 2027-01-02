@@ -32,7 +32,7 @@ export interface SourceInterpretationRecord {
   readonly dataBasis: SourceDataBasis;
   /** Where the coordinate system came from (`crsOrigin.ts`), when the export path read it. */
   readonly crsOrigin?: CrsOriginRecord;
-  /** With a `partial` basis: "Truncated: N of M points read". */
+  /** For a truncated file, loaded or streamed: "Truncated: N of M points read". */
   readonly coverageNote?: string;
 }
 

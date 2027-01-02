@@ -226,6 +226,17 @@ export class ObjectPanel {
    * on each body rebuild, so a re-render clears a stale summary.
    */
   private _floorPlanSummaryEl: HTMLElement | null = null;
+  /** A plan is cut at one height, so a scan of several levels needs one chosen first. */
+  private _planHint: string | null = null;
+
+  floorPlanNeedsLevel(): boolean {
+    return this._planHint !== null;
+  }
+
+  private _clearPlanConfidence(): void {
+    this._floorPlanSummaryEl?.replaceChildren();
+    this._floorPlanSummaryEl?.classList.toggle('olv-hidden', true);
+  }
   /** Exports still running, and the export buttons the body shows now. */
   private readonly _exportBusy = new Set<ExportAction>();
   private _exportBtns: Partial<Record<ExportAction, HTMLButtonElement>> = {};
@@ -432,7 +443,7 @@ export class ObjectPanel {
       const busy = this._exportBusy.has(key);
       const btn = el('button', { className, text: busy ? '…' : label, title }) as HTMLButtonElement;
       btn.type = 'button';
-      btn.disabled = busy;
+      btn.disabled = busy || (key === 'plan' && this._planHint !== null);
       btn.addEventListener('click', () => this._runExport(key, label));
       this._exportBtns[key] = btn;
       return btn;
@@ -443,7 +454,7 @@ export class ObjectPanel {
 
     if (withFloorPlan) {
       row.append(button('plan', 'Floor plan preview', 'olv-object-dl',
-        'Download an approximate top-down wall-trace sketch (SVG): not a measured floor plan.'));
+        this._planHint ?? 'Download an approximate top-down wall-trace sketch (SVG): not a measured floor plan.'));
     }
 
     // The choices come before the buttons that use them. The report and the
@@ -457,7 +468,10 @@ export class ObjectPanel {
         : 'The report is written in this language.',
     ));
     this._body.append(row);
-    if (withFloorPlan) {
+    if (withFloorPlan && this._planHint) {
+      this._floorPlanSummaryEl = null;
+      this._body.append(el('div', { className: 'olv-object-note', text: this._planHint }));
+    } else if (withFloorPlan) {
       // The compact options control for the preview export — wall snapping +
       // adaptive band — sits directly under the button it tunes.
       this._body.append(this._floorPlanOptionsRow());
@@ -485,7 +499,7 @@ export class ObjectPanel {
    */
   private _runExport(key: ExportAction, label: string): void {
     const action = key === 'report' ? this._cb.onExportReport : this._cb.onExportFloorPlan;
-    if (!action || this._exportBusy.has(key)) return;
+    if (!action || this._exportBusy.has(key) || (key === 'plan' && this._planHint !== null)) return;
     this._exportBusy.add(key);
     const busy = this._exportBtns[key];
     if (busy) {
@@ -496,7 +510,7 @@ export class ObjectPanel {
       this._exportBusy.delete(key);
       const btn = this._exportBtns[key];
       if (!btn) return;
-      btn.disabled = false;
+      btn.disabled = key === 'plan' && this._planHint !== null;
       btn.textContent = failed ? 'Failed' : label;
       if (failed) setTimeout(() => { if (btn.textContent === 'Failed') btn.textContent = label; }, 2000);
     };
@@ -588,7 +602,10 @@ export class ObjectPanel {
       input.value = segDef.mode;
       input.checked = this._floorPlan.snapMode === segDef.mode;
       input.addEventListener('change', () => {
-        if (input.checked) this._floorPlan = { ...this._floorPlan, snapMode: segDef.mode };
+        if (input.checked && this._floorPlan.snapMode !== segDef.mode) {
+          this._floorPlan = { ...this._floorPlan, snapMode: segDef.mode };
+          this._clearPlanConfidence();
+        }
       });
       const label = document.createElement('label');
       label.className = 'olv-fp-seg-label';
@@ -611,6 +628,7 @@ export class ObjectPanel {
     check.checked = this._floorPlan.adaptiveBand;
     check.addEventListener('change', () => {
       this._floorPlan = { ...this._floorPlan, adaptiveBand: check.checked };
+      this._clearPlanConfidence();
     });
     const toggleText = document.createElement('span');
     toggleText.className = 'olv-fp-toggle-text';
@@ -641,6 +659,8 @@ export class ObjectPanel {
    */
   showSpace(space: SpaceMetrics | null, shape: ScanShape | null, unmeasured?: string, combinedScans?: number): void {
     this._title.textContent = 'Space scan';
+    this._planHint = null;
+    this._floorPlanSummaryEl = null;
     this._body.replaceChildren();
     if (!space) {
       this._body.append(el('div', {
@@ -666,6 +686,10 @@ export class ObjectPanel {
     const h = onGrid ? metricFormat(footForScale(space.heightUnit)) : f;
     const fit = space.indoorPlanePair;
     const choice = this._cb.levels?.(space);
+    const several = choice?.active == null && (space.storyCount > 1 || (space.levels?.length ?? 0) > 1 || (choice?.levels.length ?? 0) > 1);
+    this._planHint = several
+      ? `A floor plan shows one level. ${choice ? 'Choose a level above, or clip' : 'Clip'} the scan to one storey. The report of all levels has no plan.`
+      : null;
     const measured = (metres: number): string => {
       const ft = footForScale(space.heightUnit ?? space.linearUnit);
       return `${m1(metres)} m (${m1(metres * ft.perMetre)} ${ft.label})`;
@@ -681,7 +705,8 @@ export class ObjectPanel {
         fit ? 'Along the scan up axis, between fitted floor and ceiling planes.' : 'Floor→ceiling gap from the height histogram peaks.'),
       this._row('Enclosed volume', space.enclosedVolumeM3 != null ? f.vol(space.enclosedVolumeM3) : '—',
         'Footprint area × ceiling height: an envelope, not a watertight solid volume.'),
-      this._row('Storeys / levels', choice?.active != null ? `Level ${choice.active + 1} of ${choice.levels.length}` : i0(space.storyCount)),
+      this._row('Storeys / levels', choice?.active != null ? `Level ${choice.active + 1} of ${choice.levels.length}`
+        : space.surfaceAboveM !== undefined ? `Not determined: a second floor-like surface lies about ${h.len(space.surfaceAboveM)} above the lowest one` : i0(space.storyCount)),
     );
     if (choice) this._levelRow(choice, h);
     if (fit) this._body.append(
@@ -711,6 +736,8 @@ export class ObjectPanel {
   /** Render the OBJECT measurements (with optional capture quality). `unmeasured` as for {@link showSpace}. */
   showObject(metrics: ObjectMetrics | null, space: SpaceMetrics | null, shape: ScanShape | null, unmeasured?: string, combinedScans?: number): void {
     this._title.textContent = 'Object scan';
+    this._planHint = null;
+    this._floorPlanSummaryEl = null;
     this._body.replaceChildren();
     if (!metrics) {
       this._body.append(el('div', {

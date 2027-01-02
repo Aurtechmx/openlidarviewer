@@ -9,6 +9,7 @@
  * decline reason this walk reports.
  */
 
+import { meshUpOf } from '../model/meshUp';
 import type { ClassOrigin, PointCloud } from '../model/PointCloud';
 import type { DecodedChunk } from '../io/copc/copcChunkDecode';
 import type { LayerSpatialTransform } from '../geo/ProjectSpatialFrame';
@@ -124,8 +125,8 @@ export function gatherTerrainScene(scene: TerrainGatherScene, maxPoints: number)
       staticBuffers.push({ pos: cloud.positions, cls, flags: cloud.classificationFlags, placement, source: cloud });
       ground.push({ cloud, cls, id, epoch: scene.classEpoch(id) });
       staticPoints += cloud.positions.length / 3;
-      // Resolved CRS (override applied) when wired, else the declared one; layerPoints reads a local PLY/OBJ's own axis.
-      staticSources.push({ format: cloud.sourceFormat, crs: scene.crsOf(cloud), layerPoints: cloud.positions });
+      // Resolved CRS (override applied) when wired, else the declared one; meshUpOf carries a local PLY/OBJ's own axis.
+      staticSources.push({ format: cloud.sourceFormat, crs: scene.crsOf(cloud), ...meshUpOf(cloud) });
     }
   }
   // Terrain is the estimator with the most to lose from a frame it cannot
@@ -164,8 +165,8 @@ export function gatherTerrainScene(scene: TerrainGatherScene, maxPoints: number)
   // horizontal, Z elevation, and rotating once here keeps the analysis, the
   // core-cache fingerprints and the exporters correct with no changes of
   // their own. Metadata decides the axis (a format specification, else the
-  // CRS); only a PLY or OBJ with no CRS is decided by detection, on its own
-  // points. A frame that cannot be settled (glTF under a CRS, a Y-up layer
+  // CRS); a PLY or OBJ with no CRS has the user's choice or the axis its own
+  // points show. A frame that cannot be settled (glTF under a CRS, a Y-up layer
   // beside Z-up layers) declines with the reason the runner shows.
   const frame = settleTerrainGatherFrame(staticSources, streamingPoints > 0, sample.positions);
   if (frame && !frame.ok) scene.decline(frame.reason);

@@ -105,6 +105,13 @@ describe('the analysed basis of a run over two scans', () => {
     expect(analysedBasisLine(b)).not.toContain('stride');
   });
 
+  it('counts a file whose header declares too few points with the points it holds', () => {
+    const low = { ...EAST, metadata: { truncation: { read: EAST.pointCount, declared: 1_500_000, lowCount: true } } };
+    expect(readScansOf([WEST, low], null)).toMatchObject({ declaredPointCount: 2_491_369, coverage: 'partial', readPointCount: 2_022_820 });
+    const unknown = { ...low, metadata: { truncation: { ...low.metadata.truncation, atLeast: true } } };
+    expect(readScansOf([WEST, unknown], null)?.declaredPointCount).toBeNull();
+  });
+
   it('is written in every export language', () => {
     const line = analysedBasisLine(analysedBasisOf(FACTS, 288_975, null, null, 2_022_820, undefined, undefined, readScansOf([WEST, EAST], null)));
     expect(reportWords({ lang: 'es', numberStyle: 'comma' }).translate(line))

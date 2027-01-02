@@ -9,7 +9,7 @@ releases through v0.6.6 remain available under MIT.
 
 ## Summary
 
-v0.7.3 adds tools for checking a scan and for handing the check to another person. A review package puts a saved session, its findings and views, the scan report and other results into one file that a second person opens and verifies. New terrain tools list the cells that need a check, analyse the ground inside a boundary file, compare it with a reference raster or surveyed checkpoints, and repeat the analysis of an area. A profile can read every return from a streamed COPC file, and a clip of a streamed scan opens as an editable copy. GeoTIFF images are drawn under the scan, and LAS exports can be written as LAZ.
+v0.7.3 adds tools for checking a scan and for handing the check to another person. A review package puts a saved session, its findings and views, the scan report and other results into one file that a second person opens and verifies. New terrain tools list the cells that need a check, analyse the ground inside a boundary file, compare it with a reference raster or surveyed checkpoints, and repeat the analysis of an area. A profile can read every return from a streamed COPC file, and a clip of a streamed scan opens as an editable copy. GeoTIFF images are drawn under the scan, and LAS exports can be written as LAZ. In a building, each level can be measured and drawn by itself, and floor plans come from straight lines fitted to the walls.
 
 Tools marked preview or experimental have limited scope or testing. Some figures differ from v0.7.2; the list is [below](#figures-and-refusals-that-differ-from-v072).
 
@@ -55,6 +55,15 @@ Tools marked preview or experimental have limited scope or testing. Some figures
 - Read from the file (preview) reads every return in a profile's corridor from a streamed COPC scan and uses that read for the chart, the stations and the exports.
 - Station returns shows the returns behind one station: the percentile, the returns used and left out, and the heights the value falls between.
 - Line of sight (experimental) states whether a straight line between the two ends of a profile is clear, grazing, blocked or unknown over the terrain grid. See [profile-line-of-sight.md](../methods/profile-line-of-sight.md).
+- The Profile Workbench gives the distance between two returns: select one and point at another. It states the length in the section, the length in 3D, and the parts along the line, across it and in height.
+
+### Building interiors
+
+- When an interior has more than one level, each gets a button in the Space panel that closes the clip box on it. The figures, the space report and the floor plan then cover that level, and the exported files carry its name. All levels puts back the earlier clip. The floor plan needs one level chosen.
+- The floor plan (experimental) of a building with straight walls is drawn from lines fitted to the wall faces above most furniture. It shows doorways, windows, room areas, and the width and depth of rectangular rooms. A wall scanned from one side is drawn thin, because its thickness is unknown. When it lies between a room and another scanned space, the room's area is marked as an estimate. The sheet says when it covers part of a scan, such as the points inside a clip box.
+- The sheet gives the share of wall-height points that fit no straight wall, the share of the scanned floor that the listed rooms hold, and the area of closed spaces with little or no scanned floor. The confidence of such a plan reads Unrated, and the plan is not for construction.
+- The ceiling height of a room scanned a few degrees off level comes from planes fitted to its floor and ceiling. The panel gives their spacing, tilt and support.
+- These figures and their limits are described in the [usage guide](../usage.md#space-and-object-scans).
 
 ### Streamed scans
 
@@ -68,6 +77,8 @@ Tools marked preview or experimental have limited scope or testing. Some figures
 - Open tile index (preview) lists the LAS, LAZ and COPC tiles of a local `.vpc` file from their headers and opens one at a time.
 - A `.zip`, `.tar`, `.tar.gz` or `.tgz` that holds one LAS, LAZ or COPC file opens as that file, and records the name of the archive.
 - Draco-compressed PNTS tiles, meshopt-compressed glTF and GLB files, and glTF files with GPU instancing open.
+- PCD scanner fields such as ring, time and reflectivity are kept when the file opens and written as Extra Bytes by a LAS 1.4 export. A load warning names the fields that are not kept.
+- `.xyzi`, `.xyzrgb`, `.xyzirgb` and `.xyzrgbi` files open, with columns in the order the extension gives.
 - A point list whose column names state metres (`easting_m`) or US survey feet (`x_usft`) opens in that unit.
 - The Inspect card lists the Extra Bytes fields of a picked LAS, LAZ or COPC point, such as amplitude or height above ground.
 - A `.las.gz`, or a compressed scan in an archive, that expands to more than 1 GiB opens from browser storage, up to 64 GiB. The stored copy is deleted when the scan closes.
@@ -126,6 +137,15 @@ Tools marked preview or experimental have limited scope or testing. Some figures
 - A point list of four or more columns with no usable header, whose first column is a whole number that counts up by 1 from 0 or 1, is read with that column as a point id and x, y and z from the next three. A list with colour in columns 4 to 6 only is read as x, y, z and colour. A load warning says which, and a first line that names the columns settles it. v0.7.2 read x from the first column.
 - A scan whose WKT gives the vertical system after the horizontal one, `PROJCS[...],VERTCS[...]`, has its heights read in the vertical system's own unit. v0.7.2 read them in the horizontal unit, so metre heights on a US survey foot grid came out 0.3048 times their value.
 - Compare elevation grids heights above a height shared by both scans, so the same change gives the same classes and volumes at any elevation, and a change equal to the level of detection counts as unchanged (`olv.change.dtm-difference@5`). Compare the two scans again before setting a new result beside a saved one.
+- Compare elevation takes the level of detection from a hold-out on the cells of the two compared surfaces. v0.7.2 laid those cells from each scan's own corner, so the level could differ. Two scans that lie beside each other share no compared cell; v0.7.2 could report a volume where neither covered the ground of the other.
+- The up axis of a PLY or OBJ with no coordinate system is read from its points, and you can change it under Coordinate system. v0.7.2 measured and navigated every such file along Y, so the heights, slopes, profiles and volumes of a Z-up one were wrong. Measure again on such files.
+- Auto-classify and Fill unclassified points read height along the up axis of the scan. v0.7.2 always read the third coordinate as height, so on a glTF, GLB, PLY or OBJ stored Y up most of the ground came out as vegetation. Classes derived on such a scan and saved in a session by v0.7.2 are marked out of date when the session is opened. Run Auto-classify again on these scans.
+- An interior scan with more than one level gets no ceiling height or enclosed volume until it is clipped to one. v0.7.2 measured from the lowest floor to the highest ceiling: 5.71 m and 639 m³ for two rooms of 3.0 m and 2.5 m that hold 436 m³.
+- XYZ, ASC and CSV exports mark Withheld points in a `withheld` column, and the reopened file leaves them out of terrain, profiles and volumes. v0.7.2 wrote them as ordinary points.
+- XYZ and ASC exports of depths with no EPSG code state `# vertical-axis: down` and reopen as depths. v0.7.2 reopened them as heights.
+- The GeoTIFFs of a DEM or contour package carry no horizontal EPSG code when the unit in the file contradicts it, and the README names both units. With the code, GIS software read coordinates in US survey feet as metres.
+- Observatory gives no area in square metres when the heights are in another unit than X and Y, and states the reason. v0.7.2 gave an area as if all three axes shared the horizontal unit.
+- Classes derived before the coordinate system of a scan was changed stay out of terrain analysis after an XYZ, CSV or LAS export is opened again. v0.7.2 used them.
 - Compare elevation matches vertical datums by EPSG code. It refuses two scans whose codes name different references, a scan whose vertical name and code disagree, depth codes, and two different geoid models on one datum. A datum it cannot confirm gives no figures.
 - A saved session or review package keeps a remote scan's URL without its user name, password, fragment and query string, except an S3 `versionId`, so a key or token there is not written to the file. A scan behind a signed or keyed URL must be opened from its full URL again.
 - Generalized contour lines do not cross where the traced lines do not. Some are therefore simplified less than the style sets, and the export states how many.
@@ -158,6 +178,8 @@ Tools marked preview or experimental have limited scope or testing. Some figures
 - The first download inside another app's browser is followed by a notice that downloads may not save there and to open the page in Safari or Chrome.
 - When the browser draws without the graphics card, a notice says that large scans will be slow and where to turn on hardware acceleration.
 - A tab left open across a new deploy offers a reload that first says what it would discard.
+- After Save session first, Close scan asks you to check that the file arrived before it discards the work, and replacing the open scan does the same. In v0.7.2 a blocked download lost the work. Both also ask when a measurement is still being drawn.
+- MCAP and ROS bag recordings are refused with the step to take first.
 - Close scan, and replacing the open scan, clear the measurements with no Undo. A scan removed from the Layers list while other loaded scans stay open leaves its measurements in the list. When the last loaded scan is removed beside a streamed one, its work is kept for the file.
 
 ## Fixes
@@ -188,8 +210,20 @@ These are the faults of v0.7.2 most likely to have affected a result or lost wor
 - A stored copy that you restore from the recovery notice is deleted once the session on the page is stored. v0.7.2 deleted it first, so the work was lost when the page closed in between.
 - A volume reopened on a scan with another unit keeps its outline, and its cut, fill and net are withheld with the reason.
 - An edit of a profile's corridor width, percentile or sample count is kept when the list is redrawn.
+- A LAS, LAZ or binary PLY whose header declares fewer points than the file holds says how many it left out. v0.7.2 opened part of the scan without a word. When such a file was streamed from disk, v0.7.2 exported the declared points as the full file; that export is refused until the count in the header is corrected. A low count can pass unseen in a LAZ of point formats 0 to 5, and in a LAS whose further points have other data after them or lie outside the extent in its header (see [limitations.md](../limitations.md#truncated-files)).
+- The column names of a point list are followed in more cases: in a comment with a title or a point count below it or a label before it (`# Fields: x y z`), under several title lines, and in a table with a row index. v0.7.2 could read such files by position, which swapped x and y or took a time for x. A comment that lists columns under names the viewer does not read, such as `# time,x_coord,y_coord,z_coord`, is named in a load warning that says which columns were read as x, y and z.
+- A text point file whose lines end in a carriage return alone opens with all its points. v0.7.2 opened it as one point.
+- A PTS file whose names give another column order, and a compressed PCD whose block does not match its header, are refused. v0.7.2 opened both with wrong coordinates, intensity or colours.
+- One colour outside 0 to 255 in a CSV, TXT, XYZ or PTS file does not change how the other colours are read. In v0.7.2 colours from 0 to 1 turned almost black.
+- Clear recovery data reports a failure when the browser's database does not open. v0.7.2 reported success and left the work there.
+- A click on Photometric witness in the Inspect card, or on Classes in the Data tab, is kept when the card or the tab is drawn again before the mouse button is released. In v0.7.2 it could do nothing in the first seconds after a scan opened.
+- A click on a profile's chart opens the profile when the chart is drawn again before the mouse button is released, and dragging the corner of the chart resizes it without opening the workbench.
+- The traced floor plan of a round room, or of a room turned away from the scan's axes, keeps more of its walls. v0.7.2 could lose most of them and give too small an overall size.
 - Batch conversion works on a page served over plain HTTP, and its file list is locked while a conversion runs.
 - Files saved from a streamed scan name each channel they leave out.
+- Site KML, measurement files, their reports and Save view show the check of the source file while they wait for it, with a Cancel. v0.7.2 showed nothing.
+- A view saved while a waiting session is checked against its scan is kept.
+- An interior with a second floor-like surface and no clear ceiling reads "Not determined" for its storeys. v0.7.2 reported one.
 - Closing a large LAS or LAZ while its preview is on screen stops the index build.
 - Keyboard focus, dialogs and small-screen layouts are corrected in many places; the changelog lists each one.
 
@@ -199,6 +233,7 @@ These are the faults of v0.7.2 most likely to have affected a result or lost wor
 - A GeoTIFF is not reprojected when either coordinate system has no definition in OLV, when OLV carries no transformation for the pair of datums, or when it does not know the datum of one of them, as for CH1903+ / LV95 (EPSG:2056) and S-JTSK / Krovak East North (EPSG:5514).
 - A review package is limited to 4 GiB; leave the scans out and send them separately for larger work.
 - Attachment bytes are not stored in a session file; a reopened session lists them as not held.
+- Floor plans are for orientation. On the one building compared with a model, 21 of 42 doors and windows were found and 13 openings were drawn where the model has none. A tall wardrobe can be drawn as a wall.
 - A LAZ of point format 6, 7 or 8 needs a reader with LASzip 1.4 support.
 - Ground points need a local LAS or LAZ file with class 2 ground returns that names a projected coordinate system in a known linear unit. A system set in the Inspector is not used.
 

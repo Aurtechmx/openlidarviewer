@@ -17,8 +17,9 @@
  *   its Y is a height and cannot be read as a northing.
  * - A glTF or GLB with no CRS is Y-up by specification and is rotated into
  *   Z-up. Its point layout is not consulted: a wall stored Y-up is a wall.
- * - Only a PLY or OBJ with no CRS has its up axis read from its own points. A
- *   Y-up reading is rotated into Z-up, and the runner states that it was.
+ * - A PLY or OBJ with no CRS has the axis the user chose, else the one its
+ *   points show, else Y (`model/meshUp.ts`). Y-up points are rotated into Z-up,
+ *   and the runner states that they were.
  *
  * Each layer's frame is settled on its own before the layers are combined.
  * Layers whose up axes differ describe no single surface, and the gather
@@ -34,9 +35,8 @@
 
 import type { CrsInfo } from '../io/crs';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
-import { isZUpFormat, sceneUpAxisPolicy, type SourceFormat } from '../io/sniffFormat';
-import { hasHorizontalCrs, isYUpBySpec, resolveLayerUpFrame } from '../geo/frame/layerUpFrame';
-import { classifyScanShape } from './scanShape';
+import { sceneUpAxisPolicy, type SourceFormat } from '../io/sniffFormat';
+import { hasHorizontalCrs, resolveLayerUpFrame, type LayerUpAxis } from '../geo/frame/layerUpFrame';
 import { yUpToCanonicalZUp } from './canonicalFrame';
 
 /** One static cloud in the gather: its format and the CRS the app resolved for it. */
@@ -44,15 +44,13 @@ export interface TerrainGatherSource {
   readonly format: SourceFormat;
   /** The resolved CRS (override applied) when the app has one, else the declared one. */
   readonly crs: CrsInfo | ResolvedCrs | null | undefined;
-  /**
-   * The layer's own points. Read only for a PLY or OBJ with no CRS, whose up
-   * axis comes from its point layout; when absent, the gathered sample is read.
-   */
-  readonly layerPoints?: Float32Array | null;
+  /** The axis the user chose, and the one the points show, for a PLY or OBJ with no CRS (`meshUpOf`). */
+  readonly chosen?: LayerUpAxis;
+  readonly detected?: LayerUpAxis;
 }
 
 /** What settled the gather's up axis. */
-export type TerrainUpAxisBasis = 'specification' | 'crs' | 'detected';
+export type TerrainUpAxisBasis = 'specification' | 'crs' | 'chosen' | 'detected' | 'explicit';
 
 export type TerrainGatherFrame =
   | { readonly ok: true; readonly up: 'z' | 'y'; readonly basis: TerrainUpAxisBasis }
@@ -65,7 +63,7 @@ const TERRAIN_DECLINE_LEAD = 'Terrain analysis did not run. ';
 
 /** The two mixed-frame declines share their opening clause with the report's wording. */
 const MIXED_MESH_HEAD =
-  'A mesh layer with no coordinate system reads as Y-up from its point layout, and the other visible layers are Z-up';
+  'A mesh layer with no coordinate system is read as Y-up, and the other visible layers are Z-up';
 const MIXED_GLTF_HEAD = 'A glTF or GLB layer is Y-up by specification, and the other visible layers are Z-up';
 /** How terrain analysis ends a mixed-frame decline. */
 const TERRAIN_MIXED_TAIL = ', so together they describe no single surface. Hide or lock one side, then run.';
@@ -139,30 +137,21 @@ export function settleTerrainGatherFrame(
   // specification.
   let hasZ = hasStreaming;
   let yBySpec = false;
-  let yDetected = false;
-  let anyDetected = false;
-  let anyCrs = false;
+  let yMesh = false;
+  const bases = new Set<TerrainUpAxisBasis>();
   for (const s of sources) {
-    const local = !isZUpFormat(s.format) && !hasHorizontalCrs(s.crs);
-    // Only a PLY or OBJ with no CRS has no axis from its format or its CRS;
-    // its own points decide it. classifyScanShape strides to at most 60,000
-    // samples, so reading a whole layer costs the same as reading the gather.
-    const own = s.layerPoints;
-    const detected = local && !isYUpBySpec(s.format)
-      ? (classifyScanShape(own && own.length > 0 ? own : positions).up === 'y' ? 'y' : 'z')
-      : undefined;
-    const f = resolveLayerUpFrame({ format: s.format, crs: s.crs, ...(detected ? { detected } : {}) });
+    const f = resolveLayerUpFrame(s);
     if (!f.ok) return { ok: false, reason: `${TERRAIN_DECLINE_LEAD}${f.reason}` };
-    if (f.basis === 'detected') anyDetected = true;
-    if (f.basis === 'crs') anyCrs = true;
+    bases.add(f.basis);
     if (f.axis === 'z') hasZ = true;
-    else if (f.basis === 'detected') yDetected = true;
-    else yBySpec = true;
+    else if (f.basis === 'specification') yBySpec = true;
+    else yMesh = true;
   }
-  const hasY = yBySpec || yDetected;
+  const hasY = yBySpec || yMesh;
   // Layers with different up axes are two frames; their union describes no surface.
   if (hasY && hasZ) return { ok: false, reason: yBySpec ? MIXED_GLTF_FRAME_REASON : MIXED_FRAME_REASON };
-  const basis: TerrainUpAxisBasis = anyDetected ? 'detected' : anyCrs ? 'crs' : 'specification';
+  // The least certain basis among the layers is the one stated.
+  const basis = (['explicit', 'detected', 'chosen', 'crs'] as const).find((b) => bases.has(b)) ?? 'specification';
   if (hasY) {
     yUpToCanonicalZUp(positions);
     return { ok: true, up: 'y', basis };
@@ -178,10 +167,15 @@ export function gatherUpAxisNote(basis: TerrainUpAxisBasis | undefined, up: 'z' 
   if (basis === 'specification' && up === 'y') {
     return 'glTF is Y-up by specification, so this mesh was rotated to Z-up, (x, y, z) to (x, -z, y), for this analysis. Its stored coordinates are unchanged.';
   }
-  if (basis !== 'detected') return null;
+  if (basis !== 'detected' && basis !== 'chosen' && basis !== 'explicit') return null;
+  const why = basis === 'chosen'
+    ? 'This mesh has no coordinate system, and you chose its up axis'
+    : basis === 'detected'
+      ? 'This mesh has no coordinate system, so its up axis was read from the point layout'
+      : 'This mesh has no coordinate system and its points do not show an up axis clearly, so the rule for its format was used';
   return up === 'y'
-    ? 'This mesh has no coordinate system, so its up axis was read from the point layout: it reads as Y-up and was rotated to Z-up, (x, y, z) to (x, -z, y), for this analysis. Assign a CRS if its X, Y and Z are easting, northing and height.'
-    : 'This mesh has no coordinate system, so its up axis was read from the point layout: it reads as Z-up and was analysed as stored.';
+    ? `${why}: it reads as Y-up and was rotated to Z-up, (x, y, z) to (x, -z, y), for this analysis. ${basis === 'chosen' ? '' : 'Choose the other axis under Coordinate system if this is wrong, or assign a CRS if its X, Y and Z are easting, northing and height.'}`.trimEnd()
+    : `${why}: it reads as Z-up and was analysed as stored.`;
 }
 
 /** The gather fields the rule reads. `clip` is present only when a clip box was on. */

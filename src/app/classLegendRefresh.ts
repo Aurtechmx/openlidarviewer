@@ -184,7 +184,7 @@ export interface ClassEditNotifyDeps {
  * carry no frame-dependent thresholds and are left alone.
  */
 const FRAME_STALE_DERIVED_FACT =
-  'Coordinate system changed. The derived classification was computed with '
+  'Coordinate system or up axis changed. The derived classification was computed with '
   + 'thresholds converted under the previous frame, so anything built on it is '
   + 'no longer current';
 export const CLASS_FRAME_STALE_NOTICE = `${FRAME_STALE_DERIVED_FACT}; re-run Classify, then Analyse.`;
@@ -198,7 +198,7 @@ export const CLASS_FRAME_STALE_NOTICE = `${FRAME_STALE_DERIVED_FACT}; re-run Cla
  * the notice names Restore only where the Classes page offers it.
  */
 const FRAME_STALE_FILLED_FACT =
-  'Coordinate system changed. The filled classes were computed with '
+  'Coordinate system or up axis changed. The filled classes were computed with '
   + 'thresholds converted under the previous frame, so results built on them are '
   + 'no longer current and Analyse now leaves out every class on a filled scan, '
   + "the file's own included.";
@@ -207,7 +207,7 @@ export const CLASS_FRAME_STALE_FILLED_NOTICE =
 
 /** The frame-change notice when filled scans and whole-scan derived ones went stale together. */
 const FRAME_STALE_MIXED_FACT =
-  'Coordinate system changed. The derived and filled classes were computed with '
+  'Coordinate system or up axis changed. The derived and filled classes were computed with '
   + 'thresholds converted under the previous frame, so results built on them are '
   + 'no longer current and Analyse now leaves them out, with every class on a '
   + "filled scan, the file's own included.";

@@ -99,11 +99,18 @@ test.describe('control explanations', () => {
 
       // The tip layer must actually be the topmost paint at its own center —
       // not a panel sitting above it in a different stacking context, which
-      // is exactly the bug this whole mechanism replaced.
+      // is exactly the bug this whole mechanism replaced. The layer takes no
+      // pointer input, so it is made hittable for this one look.
       const centerX = box.x + box.width / 2;
       const centerY = box.y + box.height / 2;
       const topmostIsTip = await page.evaluate(
-        ([x, y]) => document.elementFromPoint(x, y)?.closest('.olv-tip-layer') != null,
+        ([x, y]) => {
+          const layer = document.querySelector<HTMLElement>('.olv-tip-layer')!;
+          layer.style.pointerEvents = 'auto';
+          const top = document.elementFromPoint(x, y)?.closest('.olv-tip-layer') != null;
+          layer.style.pointerEvents = '';
+          return top;
+        },
         [centerX, centerY] as const,
       );
       expect(topmostIsTip, `the tip layer paints on top at ${viewport.width}px, not a panel`).toBe(true);
@@ -111,6 +118,40 @@ test.describe('control explanations', () => {
       await page.keyboard.press('Escape');
       await expect(tipLayer).not.toHaveClass(/olv-tip-layer--visible/);
     }
+  });
+
+  test('a control under the tip of a focused control takes the first click', async ({ page }) => {
+    test.slow();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await suppressOnboardingTour(page);
+    await page.goto('/');
+    await dropTinyLas(page);
+    await expect(page.locator('.olv-empty')).toBeHidden({ timeout: 20_000 });
+    await page.mouse.move(640, 400);
+
+    // Tab to the first control whose tip covers another button.
+    let at: { x: number; y: number } | null = null;
+    for (let i = 0; i < 60 && !at; i++) {
+      await page.keyboard.press('Tab');
+      at = await page.evaluate(() => {
+        const from = document.activeElement;
+        const tip = document.querySelector('.olv-tip-layer--visible')?.getBoundingClientRect();
+        if (!from || !tip) return null;
+        for (let x = tip.left + 4; x < tip.right - 3; x += 8) {
+          for (let y = tip.top + 3; y < tip.bottom - 2; y += 4) {
+            const below = document.elementsFromPoint(x, y).find((e) => !e.closest('.olv-tip-layer'))?.closest('button');
+            if (!below || below.disabled || below.contains(from) || from.contains(below)) continue;
+            below.addEventListener('click', (e) => { e.stopImmediatePropagation(); below.dataset.clicked = 'yes'; }, { capture: true, once: true });
+            return { x, y };
+          }
+        }
+        return null;
+      });
+    }
+    expect(at, 'a tip that covers another button').not.toBeNull();
+    await expect(page.locator('.olv-tip-layer')).toHaveClass(/olv-tip-layer--visible/);
+    await page.mouse.click(at!.x, at!.y);
+    await expect(page.locator('button[data-clicked="yes"]')).toHaveCount(1);
   });
 
   test('the toolbar and a color-mode chip explain themselves via the native title attribute, once a scan is loaded', async ({ page }) => {

@@ -11,6 +11,7 @@
  */
 
 import type { PointCloud } from '../model/PointCloud';
+import { meshUpOf } from '../model/meshUp';
 import type { CrsService } from '../geo/CrsService';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
 import { datasetIdentity } from '../geo/CrsService';
@@ -29,7 +30,7 @@ export function layerCrsOf(crs: LayerFrameCrs, cloud: PointCloud, active: boolea
 
 /** The up frame of one loaded layer. */
 export function layerUpFrameOf(crs: LayerFrameCrs, cloud: PointCloud, active: boolean): LayerUpFrame {
-  return resolveLayerUpFrame({ format: cloud.sourceFormat, crs: layerCrsOf(crs, cloud, active) });
+  return resolveLayerUpFrame({ format: cloud.sourceFormat, crs: layerCrsOf(crs, cloud, active), ...meshUpOf(cloud) });
 }
 
 /** The up fields of a measurement unit frame for a layer's resolved frame. */

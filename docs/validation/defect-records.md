@@ -25,14 +25,14 @@ node scripts/build-defect-summary.mjs
 ```
 
 Both exit 0 on success. `build-defect-summary.mjs --check` exits 1 when a
-summary no longer matches the registry, which is how a stale count is caught.
+summary does not match the registry.
 
 ## Scope
 
 One record per `CHANGELOG.md` Fixed entry for 0.6.2. Where one entry covers
 more than one distinct fault, the faults are listed in that record's
 `bundledFaults` field and the record count still follows the changelog, so the
-registry total and the changelog total are the same number by construction.
+registry total equals the changelog total.
 
 Each record was reconstructed from the repository: the changelog entry, the
 erratum where one exists, `KNOWN_LIMITATIONS_v0.6.1.md`, the fix commit,
@@ -96,10 +96,9 @@ above were separated still reports the older bucket names; the files under
 `validation/defects/replay/` are the current ones. Rebuilding the snapshot
 (`npm run validation:snapshot`) needs every producer's records.
 
-Non-discriminating probes stay as controls: every such probe sits in a record
-that already carries a probe discriminating on the same fault, so a rewritten
-probe would restate evidence the record already has. One record fails the other
-way round: the functions its probe would need to call were deleted by the fix, so
+Non-discriminating probes stay as controls: every such probe but one sits in a
+record that already carries a probe discriminating on the same fault. In the
+remaining record the functions its probe would need to call were deleted by the fix, so
 no probe that must pass at the candidate can reach them, and that record reads
 `non-discriminating` instead of reproduced.
 
@@ -109,9 +108,8 @@ no probe that must pass at the candidate can reach them, and that record reads
 takes the value `none` when no suite did. `discoveryMethod` says how it was
 found instead: `validation suite`, `code review`, `user report` or `unknown`.
 
-Not every defect here was found by a suite. Several came out of a targeted read
-of the code, and one was recorded as an open gap in the v0.6.1 limitations
-before any of these suites existed. `check-defect-registry.mjs` fails the
+Not every defect here was found by a suite. Several were found by reading the
+code, and one was listed as an open gap in the v0.6.1 limitations. `check-defect-registry.mjs` fails the
 registry if the two fields disagree, so those are not counted as suite finds.
 
 ## Taxonomy
@@ -123,7 +121,7 @@ name why the existing checks did not see it. The generator classifies them and
 reports the two groupings separately, counting each record at most once per
 table. The primary-category table is reported on its own alongside them.
 
-## A correction to the changelog's composition
+## Correction to the 0.6.2 changelog
 
 The 0.6.2 changelog says eighteen defects are fixed: four carried from the
 v0.6.1 vertical-unit limitations and fourteen found by the new suites. The total of eighteen
@@ -139,11 +137,10 @@ and was not found by a new suite.
 vertical-unit factor through the fill and slope stages in PR #47. It appears in
 no v0.6.1 limitation and no suite reported it.
 
-So the carried set is five records rather than four, PR #47 accounts for five
-changelog entries rather than four, and the suite-found set is smaller than
-fourteen. The exact figures are in `defect-summary.md` under Detection, and are
-counted from the `detectingMechanism` and `discoveryMethod` fields rather than
-stated here.
+The carried set is therefore five records, PR #47 accounts for five changelog
+entries, and the suites found fewer than fourteen. The exact figures are in
+`defect-summary.md` under Detection, counted from the `detectingMechanism` and
+`discoveryMethod` fields.
 
 ## What the registry does not establish
 
@@ -156,7 +153,7 @@ A magnitude is recorded only where one was measured. Where none was, the field
 is `null`. It is never zero, and the schema rejects a blank string in its place.
 
 Severity is a judgement against the scale in the registry, not a measured
-quantity. The scale is stated so the judgement can be disputed against it.
+quantity.
 
 The `whyNotDetected` field describes the tests that existed, read at the fix
 commit. It is not a claim that no other check anywhere could have caught the

@@ -316,7 +316,7 @@ export interface ProfileSamplerResult {
   withheld?: WithheldReadCounts;
   /** Method tag the series was sampled under. */
   method?: string;
-  /** Truncation note when a static source read was truncated. */
+  /** Truncation note when a source read was truncated. */
   coverageNote?: string;
   provenanceInput?: Omit<ProfileProvenanceInput, 'capturedAt'>; // sources read + accepted counts, for the provenance record
 }

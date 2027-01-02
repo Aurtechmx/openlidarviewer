@@ -14,6 +14,7 @@ import {
   type ProfileSeamResidentNode,
   type ProfileSectionSeamDeps,
 } from '../src/render/measure/profileSectionSeam';
+import { STREAMED_SOURCE_NOTE } from '../src/science/exportDigestRecord';
 import { GEOGRAPHIC_CRS_MEASURE_NOTICE } from '../src/render/measure/format';
 import { buildZip, crc32, zipStoreParts } from '../src/convert/zipStore';
 import { ATTR_TIME_INVALID, type PointCloud } from '../src/model/PointCloud';
@@ -227,6 +228,20 @@ describe('profile returns export: the files', () => {
     expect(saved!.receipt.record.streamedPoints).toMatch(/^resident points only/);
     expect(saved!.message).toContain('1 row has no coordinate');
     expect(saved!.message).toContain('resident points only');
+  });
+
+  it('states a truncated streamed file in the receipt, and nothing for a whole one', async () => {
+    const nodes = [{ key: '1-0-0-0', positions: new Float32Array([5, 0, 2]), channels: null }, { key: '1-1-0-0', positions: new Float32Array([6, 0, 2]), channels: null }];
+    const basisWith = async (truncation: object | null) => {
+      const r = rig({ nodes });
+      const scan = { cloud: { kind: 'tiles', name: 'big.las', sourceDigest: null, truncation }, decoder: null, statics: 1 };
+      r.ports.streamed = () => scan as never;
+      const { saved } = await r.run({}, r.read());
+      return saved!.receipt.sources.filter((s) => s.streamingNodeKey !== undefined).map((s) => s.basis);
+    };
+    const basis = { pointBasis: 'Point basis: truncated file (100 of 300 points read)', sourceSha256: null, sourceSha256Note: STREAMED_SOURCE_NOTE };
+    expect(await basisWith({ read: 100, declared: 300, lowCount: true })).toEqual([basis, basis]);
+    expect(await basisWith(null)).toEqual([undefined, undefined]);
   });
 
   it('blanks the coordinates of a layer closed or placed elsewhere since the section', async () => {

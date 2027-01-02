@@ -120,6 +120,12 @@ export function formatShare(share: number): string {
   return share < 0.1 ? '<0.1%' : `${share.toFixed(share < 10 ? 1 : 0)}%`;
 }
 
+/**
+ * Writes a text only when it differs. Writing it anyway makes a new text node,
+ * and a click whose pressed node has gone is not sent in every browser.
+ */
+const put = (node: HTMLElement, text: string): void => { if (node.textContent !== text) node.textContent = text; };
+
 export function createDataHome(d: DataHomeDeps): DataHome {
   const classes = row('Classes', () => d.openClasses());
   // Open class list: shown instead of the compact row when classes exist.
@@ -203,18 +209,18 @@ export function createDataHome(d: DataHomeDeps): DataHome {
     const auto = offer?.kind === 'auto' ? offer : null;
     offerRun = auto ? () => auto.run() : null;
     derive.hidden = !auto;
-    derive.textContent = auto?.label ?? '';
+    put(derive, auto?.label ?? '');
     const stale = scan && n > 0 && d.classesFrameStale?.() === true;
     const countText = stale ? `${classCountText(n, provenance)}, out of date` : classCountText(n, provenance);
-    classes.value.textContent = n > 0 ? countText : auto ? 'None · can be derived' : 'None detected';
-    toggleValue.textContent = countText;
+    put(classes.value, n > 0 ? countText : auto ? 'None · can be derived' : 'None detected');
+    put(toggleValue, countText);
     toggle.setAttribute('aria-label', `Classes, ${toggleValue.textContent}`);
     const known = provenance ? PROVENANCE_NOTE[provenance] : undefined;
     const prov = stale ? [known, FRAME_STALE_CLASSES_LINE].filter(Boolean).join(' ') : known;
-    provNote.textContent = prov ?? '';
+    put(provNote, prov ?? '');
     provNote.hidden = !prov;
     const note = d.classShareNote ? d.classShareNote() : d.classesSampled?.() ? SAMPLE_SHARE_NOTE : null;
-    basis.textContent = note ?? '';
+    put(basis, note ?? '');
     basis.hidden = !note;
     applyCollapsed();
     // A streamed scan refreshes this once per node; the rows are rebuilt only
@@ -236,11 +242,11 @@ export function createDataHome(d: DataHomeDeps): DataHome {
       }));
     }
     const summary = d.sourceSummary();
-    source.value.textContent = summary || 'Not read yet';
+    put(source.value, summary || 'Not read yet');
     const name = scan ? d.sourceName?.() ?? '' : '';
     head.hidden = !name;
-    headName.textContent = name;
-    headFact.textContent = summary;
+    put(headName, name);
+    put(headFact, summary);
     headFact.hidden = !summary;
     // With the heading up, the row's value is said once for the eye; its name keeps it.
     element.classList.toggle('has-head', !!name && !!summary);

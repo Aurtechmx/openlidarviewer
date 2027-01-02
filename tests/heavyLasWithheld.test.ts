@@ -180,8 +180,8 @@ describe('an index written before the flags were stored', () => {
 
   const BEFORE = 't2.f1.m2.i1';
 
-  /** Open a file, date its index back to `BEFORE`, then open it again. */
-  async function openAgain(held: (storeName: string) => ReadonlySet<string>, locks = true) {
+  /** Open a file, date its index back to generation `was`, then open it again. */
+  async function openAgain(held: (storeName: string) => ReadonlySet<string>, locks = true, was = BEFORE) {
     const buffer = lasBytes(60_000);
     const opfs = fakeOpfs({ syncAccess: true, fileMove: true });
     const env = makeEnv(new ArrayBufferRangeSource(buffer), opfs);
@@ -204,7 +204,7 @@ describe('an index written before the flags were stored', () => {
     vi.stubGlobal('navigator', locks ? { locks: locksHeld(new Set()) } : {});
     expect((await open()).status).toBe('attached');
     const first = (await map()).entries[0];
-    await writeOpfsText(opfs.root, CACHE_MAP_FILE, serializeCacheMap({ ...(await map()), entries: [{ ...first, generation: BEFORE }] }));
+    await writeOpfsText(opfs.root, CACHE_MAP_FILE, serializeCacheMap({ ...(await map()), entries: [{ ...first, generation: was }] }));
     if (locks) vi.stubGlobal('navigator', { locks: locksHeld(held(first.storeName)) });
     expect((await open()).status).toBe('attached');
     return { old: first.storeName, builds, atStorageCheck, stores: stores(), entries: (await map()).entries, open, map, now: stores, count: () => builds };
@@ -220,6 +220,13 @@ describe('an index written before the flags were stored', () => {
     expect(r.atStorageCheck).toHaveLength(2);
     expect(r.atStorageCheck[1]).toEqual([]);
     expect(r.stores).toHaveLength(1);
+    expect(r.stores).not.toContain(r.old);
+    expect(r.entries.map((e) => e.generation)).toEqual([cacheGeneration()]);
+  });
+
+  it('is built again when it holds no record of the points its source left out', async () => {
+    const r = await openAgain(() => new Set(), true, 't3.f1.m2.i1');
+    expect(r.builds).toBe(2);
     expect(r.stores).not.toContain(r.old);
     expect(r.entries.map((e) => e.generation)).toEqual([cacheGeneration()]);
   });

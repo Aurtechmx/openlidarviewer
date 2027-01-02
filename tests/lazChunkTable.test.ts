@@ -7,7 +7,8 @@
  */
 import { describe, it, expect } from 'vitest';
 import { ArrayBufferRangeSource } from '../src/io/range/ArrayBufferRangeSource';
-import { readLazChunkTable } from '../src/io/heavy/lazChunkTable';
+import { lazRecordsPastCount, readLazChunkTable } from '../src/io/heavy/lazChunkTable';
+import { parseLasHeader } from '../src/io/lasHeader';
 import { ArithmeticEncoder, IntegerCompressorEnc } from '../src/io/heavy/arithmeticCoder';
 
 const HEADER_SIZE = 227; // LAS 1.2
@@ -150,6 +151,59 @@ describe('readLazChunkTable — variable-size chunks (compressor 3)', () => {
     expect(t.chunkSize).toBe('variable');
     expect(t.chunks.map((ch) => ch.pointCount)).toEqual([400, 100, 400]);
     expect(t.chunks.map((ch) => ch.firstPointIndex)).toEqual([0, 400, 500]);
+  });
+});
+
+describe('readLazChunkTable with a header count too low for its chunks', () => {
+  const spec: FixtureSpec = { compressor: 2, chunkSize: 250, pointCount: 700, chunkByteSizes: [5000, 5200, 4100, 3900] };
+  const counts = async (s: FixtureSpec): Promise<number[] | string> => {
+    const t = await readLazChunkTable(src(buildLazFixture(s)));
+    return t.supported ? t.chunks.map((c) => c.pointCount) : t.reason;
+  };
+
+  it('gives the first chunks, which hold the declared points', async () => {
+    expect(await counts(spec)).toEqual([250, 250, 200]);
+    expect(await counts({ ...spec, pointCount: 250 })).toEqual([250]);
+    const variable = { ...spec, chunkSize: 0xffffffff, chunkPointCounts: [400, 100, 400, 50] };
+    expect(await counts({ ...variable, pointCount: 950 })).toEqual([400, 100, 400, 50]);
+    expect(await counts({ ...variable, pointCount: 450 })).toEqual([400, 50]);
+  });
+
+  it('is refused at 0 points', async () => {
+    expect(await counts({ ...spec, pointCount: 0 })).toBe('table declares 4 chunks; 0 follow from the header count');
+  });
+
+  it('is refused when the chunks past the count do not end at the table, and says so', async () => {
+    const variable = { ...spec, chunkSize: 0xffffffff, chunkPointCounts: [400, 100, 200, 50] };
+    const counted = 'table declares 4 chunks; 3 follow from the header count';
+    for (const [s, short, long] of [
+      [spec, counted, counted],
+      [variable, 'the last chunk does not end at the chunk table', 'chunk 3 does not end before the chunk table'],
+    ] as const) {
+      const moved = async (by: number): Promise<unknown> => {
+        const whole = buildLazFixture(s);
+        const offset = Number(new DataView(whole).getBigInt64(315, true));
+        const out = new Uint8Array(whole.byteLength + by);
+        out.set(new Uint8Array(whole, 0, Math.min(offset, offset + by)));
+        out.set(new Uint8Array(whole, offset), offset + by);
+        new DataView(out.buffer).setBigInt64(315, BigInt(offset + by), true);
+        return readLazChunkTable(src(out.buffer));
+      };
+      expect(await moved(1)).toMatchObject({ supported: false, reason: short });
+      expect(await moved(-1)).toMatchObject({ supported: false, reason: long });
+    }
+  });
+
+  it('is refused when a chunk gives a count no chunk can hold', async () => {
+    for (const chunkPointCounts of [[400, 300, 50_000_001, 50], [400, 50_000_001, 200, 50]]) {
+      expect(await counts({ ...spec, chunkSize: 0xffffffff, chunkPointCounts })).toMatch(/^chunk [12] has an impossible point count$/);
+    }
+  });
+
+  it('states the points past the count for any chunk size', async () => {
+    const file = buildLazFixture({ ...spec, chunkSize: 60_000_000, chunkByteSizes: [5000, 5200] });
+    const past = await lazRecordsPastCount(parseLasHeader(file), file, src(file));
+    expect(past?.truncation).toEqual({ read: 700, declared: 60_000_001, lowCount: true, atLeast: true });
   });
 });
 

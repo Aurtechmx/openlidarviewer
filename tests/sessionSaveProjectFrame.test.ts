@@ -44,6 +44,7 @@ function deps(activeOrigin: V3, ids: string[], withFrame = true, frameOrigin: V3
     owner: { layerId: 'layer_b', frame: 'project' },
   };
   const viewer = {
+    clouds: () => [],
     streamingCloud: null,
     measure: { unitSystem: 'metric', getMeasurements: () => [measurement] },
     annotate: { getAnnotations: () => [] },

@@ -415,6 +415,20 @@ describe('Created layers on the Data home', () => {
 });
 
 describe('Data home class list on a streamed scan', () => {
+  it('writes no text again when a refresh shows nothing new', async () => {
+    // A rewritten text is a new node, and the click of a press on the old one is not sent in every browser.
+    for (const over of [{}, { classRows: () => [] }, { classRows: () => [], classifyOffer: () => ({ kind: 'auto', label: 'Auto-classify scan', run: () => undefined }) }]) {
+      const t = await home({ sourceName: () => 'a.laz', ...over });
+      const written: string[] = [];
+      for (const e of t.root.findAll(() => true)) {
+        let text = e.textContent;
+        Object.defineProperty(e, 'textContent', { configurable: true, get: () => text, set: (v: string) => { written.push(v); text = v; } });
+      }
+      t.h.refresh();
+      expect(written).toEqual([]);
+    }
+  });
+
   it('keeps the same rows when a refresh shows nothing new, and rebuilds when a share moves', async () => {
     let rows = CLASSES.map((c) => ({ ...c }));
     const t = await home({ classRows: () => rows });

@@ -6,10 +6,36 @@
  * Deterministic project, committed classified `tiny.las` and the dense grid.
  */
 import { test, expect } from '@playwright/test';
-import { dropDenseGridPly, dropTinyLas, firePaletteAction, showWorkspaceMode, clickTaskBack } from './helpers';
+import { dropDenseGridPly, dropTinyLas, dropTinyPly, firePaletteAction, showWorkspaceMode, clickTaskBack } from './helpers';
 
 test.describe('Data home', () => {
   test.slow();
+
+  for (const change of ['the rows refresh', 'the count changes'] as const) {
+    test(`a press on Classes opens the page when ${change} before the release`, async ({ page }) => {
+      await page.goto('/');
+      await dropTinyPly(page);
+      await expect(page.locator('.olv-empty')).toBeHidden({ timeout: 20_000 });
+      await showWorkspaceMode(page, 'data');
+      const value = page.locator('.olv-data-row:visible', { hasText: 'Classes' }).locator('.olv-data-row-value');
+      await expect(value).toHaveText('None · can be derived', { timeout: 20_000 });
+      const box = (await value.boundingBox())!;
+      await page.mouse.move(box.x + 20, box.y + box.height / 2);
+      await page.mouse.down();
+      if (change === 'the count changes') await value.evaluate((v) => { v.textContent = 'None detected'; });
+      else {
+        // The rows refresh one frame after the class legend changes.
+        await page.evaluate(async () => {
+          const mark = document.createElement('span');
+          document.querySelector('.olv-class-panel')!.append(mark);
+          mark.remove();
+          for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r));
+        });
+      }
+      await page.mouse.up();
+      await expect(page.locator('#olv-ws-mode-data .olv-ws-task-title')).toHaveText('Classes');
+    });
+  }
 
   test('open LAS -> Data -> Layer Health in the Inspector -> Classes page -> toggle a class -> Back', async ({ page }) => {
     await page.goto('/');

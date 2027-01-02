@@ -108,6 +108,23 @@ describe('showing one level', () => {
     expect(state()).toEqual(start);
   });
 
+  it('names the exports of a clipped part after the clip, with a level found inside it', () => {
+    const start: ClipBox = { box: { min: [-1, -1, 3.15], max: [15, 9, 9] }, mode: 'keep-inside', enabled: true };
+    const { ctl, clip, state } = setup({ start });
+    expect(ctl.nameFor('house')).toBe('house-clip');
+    // The two upper storeys: the lowest of them is not the building's first level.
+    expect(ctl.choiceFor(spaceMetrics(inside(house, start.box), settings))?.levels).toHaveLength(2);
+    expect(ctl.nameFor('house')).toBe('house-clip');
+    ctl.pick(0);
+    expect(ctl.nameFor('house')).toBe('house-clip-level-1');
+    ctl.pick(null);
+    expect(ctl.nameFor('house')).toBe('house-clip');
+    clip.adoptBounds({ ...state(), mode: 'keep-outside' });
+    expect(ctl.nameFor('house')).toBe('house-clip');
+    clip.clear();
+    expect(ctl.nameFor('house')).toBe('house');
+  });
+
   it('cuts a scan stored Y-up along its stored Y, in file units', () => {
     const ft = 0.3048;
     // The levels are measured on Z-up points; the box and the scan keep the stored axes.

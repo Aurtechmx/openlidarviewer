@@ -23,6 +23,7 @@
  * colour unavailable, never black.
  */
 
+import { withUpReading } from '../terrain/meshUpReading';
 import { parse } from '@loaders.gl/core';
 import { OBJLoader } from '@loaders.gl/obj';
 import { LOCAL_ONLY_LOADER_OPTIONS } from './loaderConfig';
@@ -141,6 +142,18 @@ function referencedVertices(records: ObjRecords, parsed: ArrayLike<number>): Flo
   return out;
 }
 
+/** How many vertices the records name, each counted once. A reference below 0 names none. */
+function usedVertices({ vertices, refs }: ObjRecords): number {
+  const seen = new Uint8Array(vertices.length / 3);
+  let used = 0;
+  for (const r of refs) {
+    if (r < 0 || seen[r]) continue;
+    seen[r] = 1;
+    used++;
+  }
+  return used;
+}
+
 /**
  * Per-point colour bytes and the colour-unavailable mask for `order` (vertex
  * index per point, -1 for none), or null when the file carries no colour.
@@ -217,6 +230,14 @@ export async function loadObj(buffer: ArrayBuffer, name = 'cloud.obj'): Promise<
   const order = meshPositions.length === 0 ? Int32Array.from({ length: records.vertices.length / 3 }, (_, i) => i) : records.refs;
   const colour = resolved ? pointColours(records.colours, order) : null;
 
+  // A file can hold loose vertices beside its faces, as a scan with a few drawn surfaces does.
+  const used = meshPositions.length > 0 ? usedVertices(records) : 0;
+  const loose = used > 0 ? records.vertices.length / 3 - used : 0;
+  const unused = loose > 0
+    ? `${loose.toLocaleString('en-US')} of ${(records.vertices.length / 3).toLocaleString('en-US')} vertices belong to no face, line or point record and were not read. `
+      + 'To open them all, remove those records from the file.'
+    : undefined;
+
   // Drop unplaceable vertices (a short or non-numeric `v` record parses to
   // NaN), then recentre about a floored-min origin.
   const clean = sanitizeAndRecenter(global, colour ? { colors: colour.colors, attributeInvalid: colour.invalid } : {});
@@ -228,13 +249,14 @@ export async function loadObj(buffer: ArrayBuffer, name = 'cloud.obj'): Promise<
     stated.length > 0 ? statedFloat32Step(stated, null, largestCoordinates(global)) : undefined,
   );
 
+  const positions = clean.positions;
   return new PointCloud({
-    positions: clean.positions,
+    positions,
     ...(clean.attributes.colors ? { colors: clean.attributes.colors } : {}),
     ...(clean.attributes.attributeInvalid ? { attributeInvalid: clean.attributes.attributeInvalid } : {}),
     origin: clean.origin,
     sourceFormat: 'obj',
     name,
-    metadata: withLoadWarning(sourceFloat32 ? { sourceFloat32 } : undefined, clean.warning),
+    metadata: withUpReading(positions, withLoadWarning(withLoadWarning(sourceFloat32 ? { sourceFloat32 } : undefined, unused), clean.warning)),
   });
 }

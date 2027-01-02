@@ -108,11 +108,13 @@ export function satisfiedByPrefix(path, present) {
 /** Materialise HEAD into `dest` using git archive: tracked content, nothing else. */
 export function materialise(dest, root = REPO_ROOT) {
   mkdirSync(dest, { recursive: true });
-  const archive = execFileSync(GIT, ['archive', '--format=tar', 'HEAD'], {
-    cwd: root,
-    maxBuffer: 512 * 1024 * 1024,
-  });
-  execFileSync(TAR, ['-x', '-C', dest], { input: archive, maxBuffer: 512 * 1024 * 1024 });
+  const tar = `${dest}.tar`;
+  execFileSync(GIT, ['archive', '--format=tar', '-o', tar, 'HEAD'], { cwd: root, stdio: 'pipe' });
+  try {
+    execFileSync(TAR, ['-x', '-f', tar, '-C', dest], { stdio: 'pipe' });
+  } finally {
+    rmSync(tar, { force: true });
+  }
   return dest;
 }
 

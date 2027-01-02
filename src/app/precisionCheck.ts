@@ -17,6 +17,7 @@
  * Pure apart from the getters it is handed: no DOM.
  */
 
+import { meshUpOf } from '../model/meshUp';
 import type { PointCloud } from '../model/PointCloud';
 import { sourcePositions } from '../model/pointFrames';
 import { groundMetresPermitted, type SpatialContext } from '../geo/SpatialContext';
@@ -134,7 +135,7 @@ export function capturePrecisionRequest(
   const view = drawPrecisionViewFor(viewer, deps.activeId(), cloud);
   if (!view) return 'The check covers a loaded scan; a streamed scan is not checked.';
   const context = deps.context();
-  const upFrame = layerUpFrameFromContext(cloud.sourceFormat, context);
+  const upFrame = layerUpFrameFromContext(cloud.sourceFormat, context, meshUpOf(cloud));
   const zUp = upFrame.ok && upFrame.axis === 'z';
   const positions = sourcePositions(cloud);
   const tile = tileFromLocalFloat32(positions);

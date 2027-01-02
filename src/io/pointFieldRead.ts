@@ -14,6 +14,7 @@
  *
  * Loaded through `loadPointFieldRead` (lazyChunks.ts) on the first such pick.
  */
+import { boundLasRecords, lasRecordsToRead } from './lasRecordsPastCount';
 import { minimumRecordLength } from '../lasSemantics';
 import { sourcePositions, renderLocalPositions } from '../model/pointFrames';
 import type { PointCloud } from '../model/PointCloud';
@@ -72,7 +73,8 @@ export async function readStaticPointFields(cloud: PointCloud, index: number, si
     const layout = scalarFieldLayout(header.extraBytesRecord, length - core);
     if ('problem' in layout) return refuse(layout.problem);
     const laz = cloud.sourceFormat === 'laz';
-    const held = laz ? header.pointCount : Math.min(header.pointCount, Math.max(0, Math.floor((file.size - header.offsetToPointData) / length)));
+    if (!laz) await boundLasRecords(header, file.size, async (offset, bytes) => file.slice(offset, offset + bytes).arrayBuffer());
+    const held = laz ? header.pointCount : lasRecordsToRead(header, file.size);
     const step = Math.max(1, Math.floor(cloud.loadStride ?? 1));
     if (Math.ceil(held / step) !== cloud.pointCount) return refuse(FIELD_REASONS.orderUnknown);
     const record = step > 1 ? sampledRecordIndex(index, step, held) : index;

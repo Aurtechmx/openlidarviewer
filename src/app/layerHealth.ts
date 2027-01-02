@@ -54,7 +54,7 @@ export interface LayerHealthInput {
    * and the sentence naming axis and basis, or the refusal when unresolved.
    * Null or absent: no row (no static cloud to read it from).
    */
-  readonly upAxis?: { readonly basis: 'specification' | 'crs' | 'detected' | 'explicit' | 'unresolved'; readonly text: string } | null;
+  readonly upAxis?: { readonly basis: 'specification' | 'crs' | 'chosen' | 'detected' | 'explicit' | 'unresolved'; readonly text: string } | null;
   /** The four-state classification, or null when not yet classified. */
   readonly compatibility: LayerHealthCompatibility | null;
   /** Whether the layer is genuinely IN the project frame (not merely eligible). */
@@ -303,11 +303,11 @@ export function buildLayerHealth(input: LayerHealthInput): LayerHealthRow[] {
       ? { label: 'Vertical datum', value: 'not established', status: 'warn' }
       : { label: 'Vertical datum', value: input.verticalDatum, status: 'ok' },
   );
-  // Up axis beside the CRS and units it depends on. A rule applied to a mesh
-  // with no CRS is stated as such (info); an unresolved axis is a refusal.
+  // Up axis beside the CRS and units it depends on. A reading of
+  // the points is stated as such (info); an axis they do not show is a warning.
   if (input.upAxis) {
     const b = input.upAxis.basis;
-    rows.push({ label: 'Up axis', value: input.upAxis.text, status: b === 'unresolved' ? 'warn' : b === 'explicit' ? 'info' : 'ok' });
+    rows.push({ label: 'Up axis', value: input.upAxis.text, status: b === 'unresolved' || b === 'explicit' ? 'warn' : b === 'detected' ? 'info' : 'ok' });
   }
   rows.push(
     input.identityUnverified

@@ -14,6 +14,8 @@
 
 import { deriveClassificationAsync, isAbortError } from '../render/class/deriveClassificationAsync';
 import { classifierOptions } from '../render/class/classifierCues';
+import { layerUpFrameFromContext, upVectorOf } from '../geo/frame/layerUpFrame';
+import { meshUpOf } from '../model/meshUp';
 import { classificationCoverage } from '../render/class/classificationCoverage';
 import { autoClassifyRefusal, fillUnclassifiedRefusal, type ClassActionRefusal } from '../render/class/classifyOffer';
 import type { DeriveClassificationOptions } from '../render/class/deriveClassification';
@@ -184,6 +186,13 @@ function summarise(
   };
 }
 
+/** The classifier's options for a scan: its CRS, and the up axis the scan is drawn and measured along. */
+function optionsFor(d: ClassifyActionsDeps, cloud: ViewerCloud): DeriveClassificationOptions {
+  const ctx = d.crsService.context();
+  const up = upVectorOf(layerUpFrameFromContext(cloud.sourceFormat, ctx, meshUpOf(cloud)));
+  return classifierOptions(cloud, { ...ctx, upAxis: up[2] === 1 ? 'z' : 'y' });
+}
+
 /**
  * Shared inner loop for {@link runDeriveClassification} and
  * {@link runFillUnclassified}: run the (possibly off-thread) derive, stop if
@@ -203,7 +212,7 @@ async function performClassificationDerive(
   const deriveCrsRevision = d.crsService.crsRevision();
   const stillCurrent = (): boolean =>
     activeId === d.activeId() && d.viewer.getCloud(activeId) === cloud && d.crsService.crsRevision() === deriveCrsRevision;
-  const changed = `${label} · the scan or its coordinate system changed while it ran, so nothing was applied. Run it again.`;
+  const changed = `${label} · the scan, its coordinate system or its up axis changed while it ran, so nothing was applied. Run it again.`;
   // An Undo, Clear, Restore or lasso while the derive runs moves the epoch; the
   // result would then overwrite classes it never saw.
   const epoch = d.viewer.classificationEpoch(activeId);
@@ -394,7 +403,7 @@ export async function runDeriveClassification(d: ClassifyActionsDeps): Promise<s
   // The flags keep Withheld points out of the ground surface.
   const deriveOptions: DeriveClassificationOptions = {
     ...(cloud.classificationFlags ? { classificationFlags: cloud.classificationFlags } : {}),
-    ...classifierOptions(cloud, d.crsService.context()),
+    ...optionsFor(d, cloud),
   };
 
   d.toast('Auto-classify · deriving ground, vegetation and buildings…');
@@ -432,7 +441,7 @@ export async function runFillUnclassified(d: ClassifyActionsDeps): Promise<strin
   const deriveOptions: DeriveClassificationOptions = {
     existingClassification: cloud.classification,
     ...(cloud.classificationFlags ? { classificationFlags: cloud.classificationFlags } : {}),
-    ...classifierOptions(cloud, d.crsService.context()),
+    ...optionsFor(d, cloud),
   };
   d.toast(`Fill unclassified · deriving ${pointCountText(cov.unclassified)} (producer classes kept)…`);
   const outcome = await runUnderController(d, label, id, (signal, stop) => performClassificationDerive(d, cloud, id, deriveOptions, label, signal, stop));

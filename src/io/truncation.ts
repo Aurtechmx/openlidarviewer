@@ -27,6 +27,10 @@ export interface Truncation {
    * like a header and are not one, so the rest of the file was not read.
    */
   readonly headerCut?: boolean;
+  /** The file is whole and its header declares too few points: `read` is what it declares, `declared` what the file holds. */
+  readonly lowCount?: boolean;
+  /** `declared` is the fewest points the file can hold. */
+  readonly atLeast?: boolean;
 }
 
 /** The truncation a cloud carries, or null for a complete read. */
@@ -53,7 +57,7 @@ export const TRUNCATED_REASON = 'The file is truncated, so only the points read 
 /** "Truncated: 4 of 2,601 points read". */
 export function truncationText(t: Truncation): string {
   if (truncationCountUnknown(t)) return `Truncated: ${headerCutText(t)}`;
-  return `Truncated: ${t.read.toLocaleString('en-US')} of ${t.declared.toLocaleString('en-US')} points read`;
+  return `Truncated: ${t.read.toLocaleString('en-US')} of ${t.atLeast ? 'at least ' : ''}${t.declared.toLocaleString('en-US')} points read`;
 }
 
 /**
@@ -84,8 +88,9 @@ export function truncationNote(
 export function truncatedBasisLine(t: Truncation, held: number, sampled: boolean): string {
   const n = (v: number): string => v.toLocaleString('en-US');
   if (truncationCountUnknown(t)) return `Point basis: truncated file (${headerCutText(t)})`;
+  const total = `${t.atLeast ? 'at least ' : ''}${n(t.declared)}${t.lowCount ? '' : ' declared'}`;
   if (sampled && held < t.read) {
-    return `Point basis: truncated file, display sample (${n(held)} held of ${n(t.read)} read of ${n(t.declared)} declared points)`;
+    return `Point basis: truncated file, display sample (${n(held)} held of ${n(t.read)} read of ${total} points)`;
   }
-  return `Point basis: truncated file (${n(t.read)} of ${n(t.declared)} declared points read)`;
+  return `Point basis: truncated file (${n(t.read)} of ${total} points read)`;
 }

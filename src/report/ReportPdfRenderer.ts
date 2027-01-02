@@ -821,14 +821,12 @@ function renderCover(
     color: rgb(theme.bodyText.r, theme.bodyText.g, theme.bodyText.b),
   });
   cursor = { page: cursor.page, y: cursor.y - TITLE_FONT_SIZE - 4 };
-  // Subtitle.
+  // Subtitle: the scan's file name, on more lines when it is wider than the page.
   if (inputs.cover.subtitle) {
-    cursor.page.drawText(sanitiseForPdf(inputs.cover.subtitle), {
-      x: MARGIN, y: cursor.y - 14,
-      size: 14, font: body,
-      color: rgb(theme.mutedText.r, theme.mutedText.g, theme.mutedText.b),
-    });
-    cursor = { page: cursor.page, y: cursor.y - 20 };
+    const line = sanitiseForPdf(inputs.cover.subtitle);
+    const fits = body.widthOfTextAtSize(line, 14) <= CONTENT_WIDTH;
+    cursor = drawLines(cursor, fits ? [line] : wrapText(inputs.cover.subtitle, body, 14, CONTENT_WIDTH),
+      { x: MARGIN, font: body, size: 14, leading: 20, color: theme.mutedText }, ctx);
   }
   // Accent rule under the title.
   cursor.page.drawRectangle({

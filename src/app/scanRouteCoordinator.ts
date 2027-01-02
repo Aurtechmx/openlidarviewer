@@ -20,6 +20,8 @@
  * against fakes.
  */
 import { truncationOf, truncationText, type Truncation } from '../io/truncation';
+import type { NamedTruncation } from '../terrain/space/scanBasis';
+import type { AnalysedClip } from '../terrain/export/analysedBasis';
 import { mercatorGridOfContext, verticalMetresPerUnit, type SpatialContext } from '../geo/SpatialContext';
 import { knownUnit } from '../units/units';
 import { classifyScanShape, type ScanShape, type SpaceKind } from '../terrain/scanShape';
@@ -183,7 +185,7 @@ export interface RouteGeometry {
    * Present when a clip box was on: the gather holds only points it keeps.
    * `keptSources` lists the layers (by source object) it keeps any point of.
    */
-  readonly clip?: { readonly kept: number; readonly keptSources?: readonly object[] };
+  readonly clip?: { readonly kept: number; readonly mode: AnalysedClip['mode']; readonly keptSources?: readonly object[] };
   /** Gathered points left out as Withheld; they count as read. */
   readonly withheldExcludedCount?: number;
   /** The layers the gather read, keyed by cloud id. */
@@ -304,8 +306,8 @@ export interface ScanRouteFramePort {
   basename(): string;
   /** The display name of an open layer, by cloud id; null when it is not open. */
   layerName?(id: string): string | null;
-  /** The active scan's truncation record, or null for a complete read. */
-  truncation?(): Truncation | null | undefined;
+  /** The truncation record of an open scan, loaded or streamed, by its id; null for a complete read. */
+  truncation?(id: string): Truncation | null | undefined;
 }
 
 /** The composed capture verdict the Inspector, report and exports state. */
@@ -364,10 +366,14 @@ export interface SpaceExportContext {
   readonly basename: string;
   /** The other layers the gather read, by name, captured at the gather; absent for one layer. */
   readonly combinedWith?: readonly string[];
-  /** Truncation note for the routed scan; absent for a complete read. */
+  /** Truncation note for the routed scan; absent for a complete read and for several scans. */
   readonly coverageNote?: string;
-  /** The routed scan's points read and declared; absent for a complete read. */
+  /** The routed scan's points read and declared; absent for a complete read and for several scans. */
   readonly truncation?: Truncation;
+  /** The same of each truncated scan when the gather read several, by name; absent when all were read whole. */
+  readonly truncations?: readonly NamedTruncation[];
+  /** The clip box the points were read under; absent with no clip. */
+  readonly clip?: AnalysedClip;
 }
 
 /** What a settled streaming poll can tell the route about the resident cloud. */
@@ -393,8 +399,8 @@ interface ReportInputs {
    * read and left out. Scales density and spacing only.
    */
   readonly densitySourceCount: number;
-  /** Whether a clip box limited `densitySourceCount`. */
-  readonly clipped: boolean;
+  /** The clip box that limited `densitySourceCount`; absent with no clip. */
+  readonly clip?: AnalysedClip;
   readonly residentOnly: boolean;
   /** The layers the gather read, keyed by cloud id. */
   readonly sourceEpochs?: Readonly<Record<string, number>>;
@@ -583,6 +589,16 @@ export function createScanRouteCoordinator(deps: ScanRouteCoordinatorDeps): Scan
     scanDetectionCommitted = false;
   };
 
+  /** What the report says of the files that were not read whole: one scan as it is, several by name. */
+  function truncationFields(scans: readonly { readonly id: string | null; readonly name: string }[]): Pick<SpaceExportContext, 'coverageNote' | 'truncation' | 'truncations'> {
+    const cuts = scans.flatMap(({ id, name }): NamedTruncation[] => {
+      const truncation = id === null ? null : truncationOf({ metadata: { truncation: frame.truncation?.(id) ?? undefined } });
+      return truncation ? [{ name, truncation }] : [];
+    });
+    if (cuts.length === 0) return {};
+    return scans.length > 1 ? { truncations: cuts } : { coverageNote: truncationText(cuts[0].truncation), truncation: cuts[0].truncation };
+  }
+
   /**
    * Measure the routed points under the CURRENT unit frame, show the space or
    * object report and record its export context. A route and a CRS change on
@@ -603,7 +619,7 @@ export function createScanRouteCoordinator(deps: ScanRouteCoordinatorDeps): Scan
       hasRgb: inputs.hasRgb,
       sourcePointCount: inputs.totalPoints,
       densitySourceCount: inputs.densitySourceCount,
-      densitySourceClipped: inputs.clipped,
+      densitySourceClipped: inputs.clip !== undefined,
       residentOnly: inputs.residentOnly,
     });
     const object =
@@ -619,9 +635,8 @@ export function createScanRouteCoordinator(deps: ScanRouteCoordinatorDeps): Scan
         : null;
     // Other shown layers the gather read, named now so a later close does not change the report.
     const own = frame.exportTargetId();
-    const combinedWith = (inputs.contributors ?? Object.keys(inputs.sourceEpochs ?? {}))
-      .filter((id) => id !== own)
-      .map((id) => frame.layerName?.(id) || id);
+    const others = (inputs.contributors ?? Object.keys(inputs.sourceEpochs ?? {})).filter((id) => id !== own);
+    const combinedWith = others.map((id) => frame.layerName?.(id) || id);
     const combined = combinedWith.length > 0 ? combinedWith.length + 1 : 0;
     if (spaceKind === 'interior') {
       if (combined) view.showSpace(space, shape, undefined, combined);
@@ -646,7 +661,8 @@ export function createScanRouteCoordinator(deps: ScanRouteCoordinatorDeps): Scan
       ...(inputs.storedUpAxis ? { storedUpAxis: inputs.storedUpAxis } : {}),
       basename: frame.basename() || 'scan',
       ...(combinedWith.length > 0 ? { combinedWith } : {}),
-      ...((t) => (t ? { coverageNote: truncationText(t), truncation: t } : {}))(truncationOf({ metadata: { truncation: frame.truncation?.() ?? undefined } })),
+      ...(inputs.clip ? { clip: inputs.clip } : {}),
+      ...truncationFields([{ id: own, name: frame.basename() || 'scan' }, ...others.map((id, i) => ({ id, name: combinedWith[i]! }))]),
     };
   }
 
@@ -710,7 +726,7 @@ export function createScanRouteCoordinator(deps: ScanRouteCoordinatorDeps): Scan
         // Under a clip the points kept, less the share left out as Withheld,
         // which the gather read: the same rule as the terrain density scale.
         densitySourceCount: gatherReportSourceCount(points.length / 3, gathered),
-        clipped: gathered.clip != null,
+        ...(gathered.clip ? { clip: { kept: gathered.clip.kept, total: gathered.totalPoints, mode: gathered.clip.mode } } : {}),
         residentOnly: gathered.residentOnly,
         ...(gathered.sourceEpochs ? { sourceEpochs: gathered.sourceEpochs, contributors: contributorsOf(gathered) } : {}),
       });

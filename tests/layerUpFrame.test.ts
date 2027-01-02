@@ -23,7 +23,6 @@ import {
 } from '../src/geo/frame/layerUpFrame';
 import { settleTerrainGatherFrame } from '../src/terrain/gatherUpAxis';
 import { planAxisHandling } from '../src/convert/axisHandling';
-import { classifyScanShape } from '../src/terrain/scanShape';
 import { sceneUpOf, type SourceFormat } from '../src/io/sniffFormat';
 import { loadPly } from '../src/io/loadPly';
 import { PointCloud } from '../src/model/PointCloud';
@@ -114,22 +113,28 @@ describe('the per-layer up rule', () => {
     }
   });
 
-  it('a local Y-up PLY and a local Z-up PLY each resolve explicitly, and detection decides only where it runs', async () => {
+  it('a local PLY follows its points, and one too small to read keeps the Y-up rule', async () => {
     const yUp = await plyOf(['0 0 0', '0 5 0', '10 0 10']);
     const zUp = await plyOf(['0 0 0', '0 0 5', '10 10 0']);
     const crs = new CrsService(port());
     for (const c of [yUp, zUp]) {
       const f = layerUpFrameOf(crs, c, false);
       expect(f).toEqual({ ok: true, axis: 'y', basis: 'explicit' });
-      expect(describeLayerUpFrame(f, 'ply')).toMatch(/^Y up \(PLY with no coordinate system is read Y-up; assign a CRS/);
+      expect(describeLayerUpFrame(f, 'ply')).toMatch(/^Y up \(the points do not show it clearly, and PLY with no coordinate system is then read Y-up/);
       expect(spatialUpAxisOf(f)).toBe('unknown');
     }
-    // The terrain gather reads the point layout for a mesh with no CRS.
-    expect(classifyScanShape(yUpFloor()).up).toBe('y');
+    // A larger one is read from its points, by the loader, for every consumer.
+    for (const [points, axis] of [[yUpFloor(), 'y'], [zUpFloor(), 'z']] as const) {
+      const c = await plyOf(Array.from({ length: points.length / 3 }, (_, i) => points.subarray(i * 3, i * 3 + 3).join(' ')));
+      expect(c.metadata?.upReading).toBe(axis);
+      const f = layerUpFrameOf(crs, c, false);
+      expect(f).toEqual({ ok: true, axis, basis: 'detected' });
+      expect(spatialUpAxisOf(f)).toBe(axis);
+    }
     expect(resolveLayerUpFrame({ format: 'ply', crs: null, detected: 'y' })).toEqual({ ok: true, axis: 'y', basis: 'detected' });
     expect(resolveLayerUpFrame({ format: 'ply', crs: null, detected: 'z' })).toEqual({ ok: true, axis: 'z', basis: 'detected' });
-    expect(settleTerrainGatherFrame([{ format: 'ply', crs: null }], false, yUpFloor())).toEqual({ ok: true, up: 'y', basis: 'detected' });
-    expect(settleTerrainGatherFrame([{ format: 'ply', crs: null }], false, zUpFloor())).toEqual({ ok: true, up: 'z', basis: 'detected' });
+    expect(settleTerrainGatherFrame([{ format: 'ply', crs: null, detected: 'y' }], false, yUpFloor())).toEqual({ ok: true, up: 'y', basis: 'detected' });
+    expect(settleTerrainGatherFrame([{ format: 'ply', crs: null, detected: 'z' }], false, zUpFloor())).toEqual({ ok: true, up: 'z', basis: 'detected' });
   });
 });
 
@@ -238,7 +243,11 @@ describe('the layer details state the up axis and its basis', () => {
 
   it('a rule stated as a rule, and a refusal when unresolved', () => {
     const local = resolveLayerUpFrame({ format: 'ply', crs: null });
-    expect(row({ basis: local.basis, text: describeLayerUpFrame(local, 'ply') })?.status).toBe('info');
+    expect(row({ basis: local.basis, text: describeLayerUpFrame(local, 'ply') })?.status).toBe('warn');
+    const read = resolveLayerUpFrame({ format: 'ply', crs: null, detected: 'z' });
+    expect(row({ basis: read.basis, text: describeLayerUpFrame(read, 'ply') })?.status).toBe('info');
+    const set = resolveLayerUpFrame({ format: 'ply', crs: null, detected: 'z', chosen: 'y' });
+    expect(row({ basis: set.basis, text: describeLayerUpFrame(set, 'ply') })).toEqual({ label: 'Up axis', value: 'Y up (your choice; no coordinate system)', status: 'ok' });
     const las = resolveLayerUpFrame({ format: 'las', crs: null });
     expect(row({ basis: las.basis, text: describeLayerUpFrame(las, 'las') })?.value).toBe('Z up (LAS specification)');
     const glb = resolveLayerUpFrame({ format: 'glb', crs: UTM13N });

@@ -97,6 +97,12 @@ accuracy on a survey:
 | Retry missing tiles | `streamingPanelRetry.test.ts`, `streamingHierarchyPageReads.test.ts` | `streamingRecovery.spec.ts` |
 | Information loss, Stop on information loss | `lossPreflight.test.ts`, `batchConverterLosses.test.ts` | `lossPreflight.spec.ts` |
 | Leave out classified noise | `noiseFreeSurface.test.ts` | `analysePanel.spec.ts` |
+| Level buttons in the Space panel | `levelClip.test.ts`, `levelReport.test.ts` | `indoorLevels.spec.ts` |
+| Floor plan from fitted walls | `floorPlanFittedWalls.test.ts`, `floorPlanReview.test.ts`, `floorPlanOtherShapes.test.ts`, `floorPlanUncertainDivider.test.ts`, `spaceReportBasis.test.ts` | `indoorLevels.spec.ts` |
+| Distance between two returns | `profileRuler.test.ts` | `profileRuler.spec.ts` |
+| PCD scanner fields | `pcdScanFields.test.ts`, `pcdRecordAlignment.test.ts` | none |
+| Column names of point lists | `textHeaderChannels.test.ts`, `textNamesAndTitles.test.ts` | none |
+| Header counts below the points in the file | `headerCountLow.test.ts` | none |
 | Views with layer colours and clip box | `savedViewLayerColours.test.ts` | `savedViewLayerColours.spec.ts`, `restoredViewAndBox.spec.ts` |
 
 ## Evidence levels
@@ -139,6 +145,10 @@ figures are in [cross-implementation.md](../validation/cross-implementation.md).
   the lens of a restored view are covered by unit tests, not by a browser test.
 - The GeoTIFF reader is tested on images built by its tests in each supported
   layout. No aerial orthomosaic is part of the tests.
+- The floor plan from fitted walls was compared with a building model for one
+  scanned building, the one its settings were chosen on. The comparison is not
+  part of the tests and sets no evidence level. Its figures are in the known
+  limitations.
 - Touch gestures were not exercised on a real device. CI drives them as
   synthesized pointer events.
 - Registration has no user-facing tool and is not validated.

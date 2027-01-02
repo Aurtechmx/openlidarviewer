@@ -99,9 +99,10 @@ MIT (42 packages):
 - undici-types 7.24.6
 - wkt-parser 1.9.0
 
-Apache-2.0 (5 packages):
+Apache-2.0 (6 packages):
 
 - apache-arrow 21.2.0
+- draco3d 1.5.7 (under @loaders.gl/draco)
 - draco3d 1.5.9
 - flatbuffers 25.9.23
 - laz-perf 0.0.7

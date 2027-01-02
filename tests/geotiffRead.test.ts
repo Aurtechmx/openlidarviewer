@@ -4,7 +4,8 @@
  */
 import { describe, it, expect } from 'vitest';
 import { decodeGeoTiff, lzwDecode, packBitsDecode, pixelToMap, readGeoTiffInfo, GeoTiffError, type DecodeOptions, type TileImageDecoder } from '../src/io/geotiffRead';
-import { elevationTiff } from './helpers/elevationTiff';
+import { probeReferenceGrid } from '../src/io/referenceGrid';
+import { elevationTiff, fileOf } from './helpers/elevationTiff';
 import { jpegOfSize, webpOfSize } from './helpers/plainTiff';
 
 // ── A small TIFF writer for tests ───────────────────────────────────────────
@@ -885,5 +886,35 @@ describe('readGeoTiffInfo and decodeGeoTiff', () => {
     const n = v.getUint16(ifd, true);
     v.setUint32(ifd + 2 + n * 12, ifd, true);
     await expect(readGeoTiffInfo(new Blob([bytes]))).rejects.toThrow(/loops/);
+  });
+});
+
+describe('a long run of NULs in the NoData or the metadata field', () => {
+  const NUL_RUN = Number(process.env.TIFF_NUL_RUN ?? 1 << 20);
+  // An anchored regex takes time in the square of the run: minutes here. The linear trim takes a few ms.
+  const LIMIT_MS = 5000;
+  const ROWS = [[3, 4], [1, 2]];
+  const timed = async <T>(run: () => Promise<T>): Promise<T> => {
+    const t0 = performance.now();
+    const out = await run();
+    expect(performance.now() - t0).toBeLessThan(LIMIT_MS);
+    return out;
+  };
+
+  it('is read quickly when another character follows it', async () => {
+    const blob = new Blob([elevationTiff({ rows: ROWS, noData: `${'\0'.repeat(NUL_RUN)}9` })]);
+    expect((await timed(() => readGeoTiffInfo(blob))).noData).toBeNull();
+  }, 120_000);
+
+  it('is read quickly in a reference grid, which is refused', async () => {
+    const field = new TextEncoder().encode(`${'\0'.repeat(NUL_RUN)}9`);
+    const probe = (spec: Partial<Parameters<typeof elevationTiff>[0]>) => probeReferenceGrid([fileOf('dem.tif', elevationTiff({ rows: ROWS, ...spec }))]);
+    await timed(() => expect(probe({ noData: `${'\0'.repeat(NUL_RUN)}9` })).rejects.toThrow('is not a number'));
+    await timed(() => expect(probe({ fields: [[42112, 2, field, field.length]] })).rejects.toThrow('The metadata of the file could not be read'));
+  }, 120_000);
+
+  it('at the end of the field is no part of the value', async () => {
+    const info = await timed(() => readGeoTiffInfo(new Blob([elevationTiff({ rows: ROWS, noData: ` -9999 ${'\0'.repeat(NUL_RUN)}` })])));
+    expect(info.noData).toBe(-9999);
   });
 });

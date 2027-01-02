@@ -19,18 +19,16 @@ Ordered weakest to strongest.
 | `E0_IMPLEMENTED` | Code exists and runs. Correctness not assessed. |
 | `E1_UNIT_VERIFIED` | Unit tests pin the implementation against hand-worked expectations. |
 | `E2_ANALYTICALLY_VERIFIED` | Output checked against a closed-form / analytic ground truth (e.g. slope of a synthetic plane = atan(gradient)). |
-| `E3_SYNTHETICALLY_VALIDATED` | Validated end-to-end against generated known-truth fixtures (synthetic surfaces, labelled clouds we created). |
+| `E3_SYNTHETICALLY_VALIDATED` | Validated end-to-end against generated known-truth fixtures (synthetic surfaces, labelled clouds made for the tests). |
 | `E4_CROSS_IMPLEMENTATION_VALIDATED` | A second, independent implementation (PDAL, GDAL, CloudCompare, …) agrees within a stated tolerance. |
-| `E5_EXTERNALLY_VALIDATED` | Validated against external field ground truth by a PROSPECTIVE study: the protocol and its tolerance frozen before the observations, and the operators independent of this project. See "What E5 costs" below. |
+| `E5_EXTERNALLY_VALIDATED` | Validated against external field ground truth by a PROSPECTIVE study: the protocol and its tolerance frozen before the observations, and the operators independent of this project. See "What E5 requires" below. |
 | `E6_INDEPENDENTLY_REPRODUCED` | An independent party reproduced the result from the archived artifact. |
 
-The boundary that matters most is E3 → E4. Everything at or below E3 is verified
-only against *our own* code or *our own* synthetic data. Precision is not
-accuracy and synthetic validation is not field
-validation, so **nothing at or below E3 may claim independent or field-grade
+Everything at or below E3 is verified only against the project's own code or
+synthetic data, so **nothing at or below E3 may claim independent or field-grade
 accuracy**. Independent evidence begins at E4; field-grade validity at E5.
 
-## What E5 costs, and why data alone does not buy it
+## What E5 requires
 
 `scripts/verify-field-study.mjs` enforces E5, and two of its rules are about the
 study rather than the data:
@@ -46,19 +44,13 @@ in `operators.members` (`affiliation`, `independent`), one per operator, so the
 list length must equal `operators.count`. F9 fails if any member is not
 independent, and if the group is called independent while a member is not.
 
-An archival dataset cannot reach E5, however good it is. A published survey
-with a thousand independent checkpoints was observed before any protocol here
-existed, so F10 refuses it on ordering alone.
-
-Archival external data is still worth acquiring. It widens the scope a claim has
-been exercised over, it can move a claim to E4 against an independent
-implementation, and it is how a weakness gets found. It sits at E4, and a
-register entry should say so.
+An archival dataset cannot reach E5: it was observed before any protocol here
+existed, so F10 refuses it. It can move a claim to E4 against an independent
+implementation, and its register entry says E4.
 
 Of the 41 registered claims, 20 currently sit below their required level. Nineteen
-of those require E5. One requires only E4: CONTOURS-CARTOGRAPHIC, where a
-generalized contour needs the same independent check the analytical line
-already has and does not have it. None of them is waiting on a download.
+of those require E5. One requires only E4: CONTOURS-CARTOGRAPHIC, whose
+generalized contours have not had the independent check the analytical line has.
 
 TERRAIN-FLOW-PULSE, the v0.7 field simulation, meets E4 on archival data: a
 study pre-registered in `validation/protocols/flow-pulse-external-references-v1.md`
@@ -118,9 +110,7 @@ that embeds the same manifest) can confirm the record of *what was run, in
 what order, with which settings* is self-consistent. The hashes are unkeyed
 and the manifest is unsigned, so anyone who edits it can recompute the chain:
 a pass does not show who wrote it, and the import line says "self-consistent
-(unsigned, author not verified)". The claim stops there: it is
-ordering + parameters + a hash chain (self-consistency check), not an execution recipe, no executor
-consumes it, and an op whose settings never reached the provenance says
+(unsigned, author not verified)". The manifest is not an execution recipe, and an op whose settings never reached the provenance says
 `params not captured in this slice` rather than fabricating them.
 
 When the cloud carried a source acquisition topology
@@ -151,11 +141,11 @@ unchanged.
 
 ## Tooling that moves a claim up the ladder
 
-These exist now; they are the mechanisms, not the evidence. A claim only rises
-when the mechanism is run against real data and the result committed.
+A claim rises only when one of these is run against real data and the result is
+committed.
 
-- E3 → E4 (cross-implementation). `src/validation/crossCheck.ts` compares our
-  grid to an independent tool's grid within a stated tolerance. The procedure is
+- E3 → E4 (cross-implementation). `src/validation/crossCheck.ts` compares an
+  OpenLiDARViewer grid to an independent tool's grid within a stated tolerance. The procedure is
   in [`cross-implementation.md`](./cross-implementation.md). `REFERENCE_SLOTS` holds
   16 slots. Thirteen are `supplied`, each an independent comparison against a
   tool such as GDAL, PDAL, SAGA, R or PROJ on a frozen fixture. Three are

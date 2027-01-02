@@ -14,6 +14,7 @@
  * imports, `Measurement` / `Annotation` and friends, are themselves pure.)
  */
 
+import { parseMeshUpChoices, type MeshUpChoice } from '../model/meshUp';
 import { mayBeOneNumber } from './delimitedText';
 import { parseFileRead } from './sessionFileRead';
 import { canonicalSource } from '../model/sourceCredit';
@@ -534,6 +535,11 @@ export interface InspectionSession {
    */
   upFrame?: SessionUpFrame;
   /**
+   * The up axes the user chose for PLY and OBJ files with no coordinate
+   * system, by content fingerprint (`model/meshUp.ts`). Additive within v8.
+   */
+  upChoices?: readonly MeshUpChoice[];
+  /**
    * The working classes of each loaded scan whose classes differ from its
    * source file (`io/sessionClassChanges.ts`). Additive within v8; absent when
    * no loaded scan carries class changes.
@@ -556,10 +562,10 @@ export interface InspectionSession {
 /** A session's record of the active scan's resolved up axis. */
 export interface SessionUpFrame {
   readonly axis: 'y' | 'z';
-  readonly basis: 'specification' | 'crs' | 'detected' | 'explicit' | 'unresolved';
+  readonly basis: 'specification' | 'crs' | 'chosen' | 'detected' | 'explicit' | 'unresolved';
 }
 
-const UP_BASES: ReadonlySet<string> = new Set(['specification', 'crs', 'detected', 'explicit', 'unresolved']);
+const UP_BASES: ReadonlySet<string> = new Set(['specification', 'crs', 'chosen', 'detected', 'explicit', 'unresolved']);
 
 /** A session's `upFrame`, or undefined when absent or malformed (it is a record, never a reading instruction). */
 function parseUpFrame(raw: unknown): SessionUpFrame | undefined {
@@ -670,6 +676,7 @@ export function serializeSession(
   const flightPath = sanitizeSessionFlightPath(session.flightPath);
   if (flightPath) doc.flightPath = flightPath;
   if (session.upFrame) doc.upFrame = { axis: session.upFrame.axis, basis: session.upFrame.basis };
+  if (session.upChoices?.length) doc.upChoices = session.upChoices.map(({ content, axis }) => ({ content, axis }));
   const classChanges = writableClassChanges(session.classChanges);
   if (classChanges) doc.classChanges = classChanges;
   // v8. The project frame, validated here as well as on read, so this app can
@@ -936,6 +943,8 @@ export function parseSession(text: string): InspectionSession {
   }
   const upFrame = parseUpFrame(raw.upFrame);
   if (upFrame) out.upFrame = upFrame;
+  const upChoices = parseMeshUpChoices(raw.upChoices);
+  if (upChoices) out.upChoices = upChoices;
   // Untrusted like every field here; a malformed block comes back refused, with no layers.
   const classChanges = parseSessionClassChanges(raw.classChanges);
   if (classChanges) out.classChanges = classChanges;
@@ -2140,8 +2149,9 @@ function parseProfileProvenance(v: unknown): ProfileProvenance | undefined {
       ...(raw.truncation && typeof raw.truncation === 'object' &&
         isFiniteNum((raw.truncation as { read?: unknown }).read) &&
         isFiniteNum((raw.truncation as { declared?: unknown }).declared) &&
-        (raw.truncation as { read: number }).read < (raw.truncation as { declared: number }).declared
-        ? { truncation: { read: (raw.truncation as { read: number }).read, declared: (raw.truncation as { declared: number }).declared } }
+        ((raw.truncation as { read: number }).read < (raw.truncation as { declared: number }).declared || (raw.truncation as { headerCut?: unknown }).headerCut === true)
+        ? { truncation: { read: (raw.truncation as { read: number }).read, declared: (raw.truncation as { declared: number }).declared,
+            ...((raw.truncation as { headerCut?: unknown }).headerCut === true ? { headerCut: true } : {}), ...((raw.truncation as { atLeast?: unknown }).atLeast === true ? { atLeast: true } : {}) } }
         : {}),
     });
   }

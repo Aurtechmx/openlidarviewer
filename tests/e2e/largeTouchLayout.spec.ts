@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { dropDenseGridPly, suppressOnboardingTour } from './helpers';
+import { dropDenseGridPly, railChromeSettled, suppressOnboardingTour } from './helpers';
 import { LARGE_TOUCH_LAYOUT_QUERY } from '../../src/platform/runtimeFormFactor';
 
 /**
@@ -115,7 +115,7 @@ async function checkLegendBothRailStates(page: Page, tap: boolean, shot: string)
   await expect(rightTab).toHaveAttribute('aria-expanded', 'false');
   await expect(legend).toBeVisible();
   await expect(legend).toHaveClass(/olv-colorbar-floating/);
-  await page.waitForTimeout(600); // let the rail slide finish
+  await railChromeSettled(page);
   // The project card dismisses itself on a timer; hold it open so the floating
   // key and the card are checked together on every run. The touch walk-through
   // has run a measurement by now, which owns the lane, so only the desktop
@@ -128,7 +128,7 @@ async function checkLegendBothRailStates(page: Page, tap: boolean, shot: string)
   await expect(rightTab).toHaveAttribute('aria-expanded', 'true');
   await expect(legend).toBeVisible();
   await expect(legend).toHaveClass(/olv-colorbar-docked/);
-  await page.waitForTimeout(600);
+  await railChromeSettled(page);
   if (!tap) {
     await holdProjectCard(page);
     expect(await coveredControls(page)).toEqual([]);
@@ -238,7 +238,7 @@ for (const size of [{ width: 1280, height: 800 }, { width: 1024, height: 768 }])
       const rightTab = page.locator('.olv-right-rail-tab');
       await expect(rightTab).toHaveAttribute('aria-expanded', 'true');
       await checkLegendBothRailStates(page, true, `large-touch-${size.width}x${size.height}-${info.project.name}`);
-      await page.waitForTimeout(600); // let the rail slide finish
+      await railChromeSettled(page);
 
       // No precise drag is required: the rail corner grip is gone.
       await expect(page.locator('.olv-mp-resize')).toBeHidden();
@@ -265,6 +265,8 @@ for (const size of [{ width: 1280, height: 800 }, { width: 1024, height: 768 }])
         await new Promise((res) => setTimeout(res, 700));
         const layer = document.querySelector('.olv-tip-layer');
         const shown = Boolean(layer?.classList.contains('olv-tip-layer--visible')) && getComputedStyle(layer!).display !== 'none';
+        // A tap on the tip closes it and does not reach the control below.
+        const takesTap = getComputedStyle(layer!).pointerEvents === 'auto';
         anchor.dispatchEvent(new PointerEvent('pointerup', at));
         anchor.dispatchEvent(new PointerEvent('pointerout', at));
         anchor.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
@@ -272,9 +274,10 @@ for (const size of [{ width: 1280, height: 800 }, { width: 1024, height: 768 }])
         // A short tap afterwards dismisses the tip and activates normally.
         document.body.dispatchEvent(new PointerEvent('pointerdown', { ...at, clientX: 5, clientY: 5 }));
         const hiddenAfterTap = !layer?.classList.contains('olv-tip-layer--visible');
-        return { shown, stillShown, activated, hiddenAfterTap, text: layer?.textContent ?? '' };
+        return { shown, takesTap, stillShown, activated, hiddenAfterTap, text: layer?.textContent ?? '' };
       });
       expect(result.shown).toBe(true);
+      expect(result.takesTap).toBe(true);
       expect(result.text.length).toBeGreaterThan(0);
       expect(result.stillShown).toBe(true);
       expect(result.activated).toBe(0);
@@ -337,7 +340,7 @@ for (const width of [768, 800, 880, 900, 1024, 1280]) {
       if ((await rightTab.getAttribute('aria-expanded')) !== rightOpen) await rightTab.click();
       await expect(rightTab).toHaveAttribute('aria-expanded', rightOpen);
       await expect(page.locator('.olv-colorbar')).toHaveClass(left === 'both' ? /olv-colorbar-docked/ : /olv-colorbar-floating/);
-      await page.waitForTimeout(600); // let the rails slide finish
+      await railChromeSettled(page);
       if (left === 'both' && width < 859) {
         // The band between the two rail tabs is under the card's 200 px floor,
         // so the card stays out of view until a rail is collapsed.

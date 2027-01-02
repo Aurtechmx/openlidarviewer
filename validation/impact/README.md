@@ -21,7 +21,7 @@ stays 0 until someone outside the project uses the software.
 
 ## What a record has to state
 
-What happened, who it happened at, and a source a stranger can resolve: a DOI,
+What happened, who it happened at, and a source anyone can resolve: a DOI,
 an arXiv id, a PubMed id, an ISBN, a handle, a Software Heritage identifier, or
 an https URL with an independent archive snapshot beside it. Plus how the source
 was checked: who checked it (`verification.by`), by what method, and on what
@@ -35,7 +35,7 @@ vocabulary keeps `personal-communication` and `unpublished` so a record can stat
 what it is; those never reach a count. It also refuses a
 verified URL with no archive snapshot, a "verified" status next to a
 `not-verified` method, a self-report standing in for verification, a record
-that does not say who checked it, a date later than today in UTC, our own authorship
+that does not say who checked it, a date later than today in UTC, the project's own authorship
 filed as institutional adoption, and the same source recorded twice.
 
 It does not fetch anything: a DOI that passes the shape check here has not been

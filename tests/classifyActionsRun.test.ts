@@ -174,7 +174,7 @@ describe('Auto-classify run path', () => {
     const note = await runDeriveClassification(d);
     expect(applied).toHaveLength(0);
     expect(toasts.join(' ')).not.toMatch(/Filtering ground|Classifying…/);
-    expect(note).toBe('Auto-classify · the scan or its coordinate system changed while it ran, so nothing was applied. Run it again.');
+    expect(note).toBe('Auto-classify · the scan, its coordinate system or its up axis changed while it ran, so nothing was applied. Run it again.');
     expect(toasts.at(-1)).toBe(note);
     // The worker is told to stop as soon as the run is for a scan no longer shown.
     expect(signal?.aborted).toBe(true);

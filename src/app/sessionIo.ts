@@ -19,6 +19,7 @@
  * Part of the v0.6 decomposition (see `docs/architecture/architecture-map.md`).
  */
 
+import type { MeshUpChoice } from '../model/meshUp';
 import { isCopyParent, unsavedCopiesOf, unsavedCopyNotes } from './memoryCopies';
 import { openLayersOf, rememberSessionCredits, restoreSessionCredits } from '../io/sessionCredits';
 import { setJobDetails } from '../model/deliverableFields';
@@ -120,6 +121,7 @@ import type { Annotation } from '../render/annotate/types';
 import { checkFor, checkSource, type SourceCheck } from '../io/sessionSourceIdentity';
 import type { SessionSourceDeps } from './projectFrame';
 import { overlayRegistry } from './overlayRegistry';
+import { peekCloudUpAxisIndex } from '../render/layerUpRegistry';
 import { classFrameKey, restoreClassChangesDetailed } from './session/classChanges';
 import { isPreviewRecord, streamRecordOf } from '../io/previewRecord';
 import { matchedScanOf, sameFileMatch, type MatchedScan } from './sessionMatchedScan';
@@ -231,6 +233,8 @@ export interface SessionIoDeps {
    * scans that are actually open and keeps the rest waiting for the next save.
    */
   restoreLayerGroups: (groups: readonly SessionLayerGroup[]) => void;
+  /** Set the up axes a session saved for PLY and OBJ files with no coordinate system. */
+  restoreUpChoices?: (choices: readonly MeshUpChoice[]) => void;
   /** Re-apply the reference plane a session saved. Optional: an older host has none. */
   restoreReferencePlane?: (settings: WorkplaneSettings) => void;
   /** Draw the flight path a session saved, or remove the one held (null). Optional: an older host has none. */
@@ -355,6 +359,16 @@ function savedSourceOf(summary: SessionScanSummary | undefined): Parameters<type
   return { name: summary?.fileName, sha256: summary?.sha256, ...(remote ? { remote } : {}) };
 }
 
+/** The axis heights on an open layer are read along: its resolved one, or `recorded` while the layer is not open. */
+function openUpAxis(deps: SessionIoDeps, layerId: string | undefined, recorded: 'y' | 'z'): 'y' | 'z' {
+  const viewer = deps.getViewer();
+  // Work that names no layer is placed on the active scan.
+  const id = layerId === undefined ? deps.getActiveScanId() : viewer.clouds().find((v) => deps.layerStableId?.(v) === layerId);
+  const cloud = id ? viewer.getCloud(id) : undefined;
+  if (!cloud) return recorded;
+  return peekCloudUpAxisIndex(cloud) === 2 ? 'z' : 'y';
+}
+
 /** Compare every saved layer that maps to an open one with that file. */
 async function frameChecks(
   layers: ReadonlyArray<{ readonly layerId: string; readonly sourceName: string; readonly sha256?: string }>,
@@ -412,6 +426,17 @@ function unplacedGroupNote(unplaced: ReadonlyMap<string, UnplacedGroupMember>): 
       ? ` ${plural(a, 'layer group member')}${named(ambiguous)} ${a === 1 ? 'matches' : 'match'} more than one open scan, `
         + `so ${a === 1 ? 'it was' : 'they were'} not added to ${a === 1 ? 'its group' : 'their groups'}. Saving the session keeps ${a === 1 ? 'it' : 'them'}.`
       : '');
+}
+
+/** `views` under free names: one that `before` or an earlier view has gets a number, as in "Slope (2)". */
+function withFreeNames(views: readonly StoredView[], before: readonly { readonly name: string }[]): StoredView[] {
+  const used = new Set(before.map((v) => v.name));
+  return views.map((v) => {
+    let { name } = v;
+    for (let n = 2; used.has(name); n++) name = `${v.name} (${n})`;
+    used.add(name);
+    return name === v.name ? v : { ...v, name };
+  });
 }
 
 const byId = <T extends { id: string }>(items: readonly T[]): T[] => [...items].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -546,9 +571,11 @@ export async function importSession(
    * another scan, offered to the scan that opened (the value is the offer's
    * `since`, see `keepSessionForItsScan`). `again`: the open layers were
    * placed elsewhere in the scene while the import was checked, so it runs
-   * once more against where they are.
+   * once more against where they are. `sessionViews`: the saved views the
+   * waiting session put in the list, read when its scan opened. A view saved
+   * since is the user's.
    */
-  opts: { skipScanConfirm?: boolean; reapply?: boolean; awaiting?: number; since?: number; again?: boolean; keepFlightPath?: boolean },
+  opts: { skipScanConfirm?: boolean; reapply?: boolean; awaiting?: number; since?: number; again?: boolean; keepFlightPath?: boolean; sessionViews?: ReadonlySet<StoredView> },
   deps: SessionIoDeps,
 ): Promise<boolean> {
   // Set once the session's work is in the scene, so a later failure still reports it applied.
@@ -566,6 +593,7 @@ export async function importSession(
   const automatic = offer || !!opts.reapply;
   const since = opts.awaiting ?? (opts.reapply ? opts.since : undefined);
   const overtaken = (): boolean => since !== undefined && sessionRestoreOvertaken(since);
+  const sessionViews = opts.sessionViews ?? new Set(deps.currentViews?.() ?? []);
   // One session question at a time. An automatic restore asks only once the
   // user's imports have finished; a user import that would ask, or place its
   // work, while an automatic restore's question is open is refused, so the
@@ -1082,7 +1110,7 @@ export async function importSession(
       // A layer can have another up axis than the active layer of the session.
       const axisOf = (x: Annotation | Measurement): 'y' | 'z' => {
         const axis = live?.find((l) => l.layerId === x.owner?.layerId)?.upAxis;
-        return axis === 'y' || axis === 'z' ? axis : session.upAxis;
+        return openUpAxis(deps, x.owner?.layerId, axis === 'y' || axis === 'z' ? axis : session.upAxis);
       };
       const axes = new Set(unconfirmed.map(axisOf));
       const identity = deps.sourceIdentity;
@@ -1169,7 +1197,7 @@ export async function importSession(
       return false;
     }
     // A coordinate system picked meanwhile can place a layer elsewhere in the scene.
-    if (haveCloud && framesNow() !== movedAgainst) return importSession(file, { ...opts, again: true }, deps);
+    if (haveCloud && framesNow() !== movedAgainst) return importSession(file, { ...opts, again: true, sessionViews }, deps);
     placing = true;
     if (automatic) markSessionWorkPlaced(); else takePlace(false, () => replaceWaitingSessions(text));
     rememberSessionCredits(session.sourceCredits);
@@ -1275,6 +1303,9 @@ export async function importSession(
         crsNotice = crsNotice ? { ...crsNotice, text: `${crsNotice.text}${clause}` } : { text: clause };
       }
     }
+
+    // Before the measurements load, so each is cut along the axis it was taken on.
+    if (session.upChoices) deps.restoreUpChoices?.(session.upChoices);
 
     // Import-side ownership resolution (#22). Work restored from a session must
     // carry the identity of the layer it belongs to among whatever is open now,
@@ -1444,7 +1475,12 @@ export async function importSession(
     // Views of a file accepted for its streamed work alone go beside the open ones.
     if (otherScan) {
       if (geo.views.length > 0) deps.bookmarks.restore(withSavedViews(deps.currentViews?.() ?? [], listedViews));
-    } else deps.bookmarks.restore(listedViews.map(listedView));
+    } else {
+      const ofSession = listedViews.map(listedView);
+      // A view saved while the source was checked is kept after them.
+      const mine = clearedForReapply ? (deps.currentViews?.() ?? []).filter((v) => !sessionViews.has(v)) : [];
+      deps.bookmarks.restore([...ofSession, ...withFreeNames(mine, ofSession)]);
+    }
     restoredViews = [...deps.currentViews?.() ?? []];
     if (!haveCloud && !allHeld) waitingWork = followWaitingWork(file, session, placedIds, () => ({ measurements: viewer.measure.getMeasurements(), annotations: viewer.annotate.getAnnotations(), views: deps.currentViews?.() ?? [] }));
     deps.setInspectorViews(deps.bookmarks.names());
@@ -2021,9 +2057,11 @@ export async function restoreHeldSessionWork(deps: SessionIoDeps, openedLayerId:
     if (items.length > 0) {
       const originOf = (x: Annotation | Measurement): readonly [number, number, number] =>
         (x.owner?.layerId ? deps.layerOrigin?.(x.owner.layerId) : null) ?? [exportOrigin[0], exportOrigin[1], exportOrigin[2]];
+      const axisOf = (x: Annotation | Measurement): 'y' | 'z' => openUpAxis(deps, x.owner?.layerId, held.upAxis);
+      const axes = new Set(items.map(axisOf));
       const identity = deps.sourceIdentity;
       // Asked as an automatic restore's question, so a user import waits for it rather than asking over it.
-      const ok = await askForSessionRestore(since, () => identity.confirm({ checks, items, originOf, upAxis: held.upAxis }));
+      const ok = await askForSessionRestore(since, () => identity.confirm({ checks, items, originOf, upAxis: axes.size === 1 ? [...axes][0]! : held.upAxis }));
       if (!ok || movedOn()) return 0;
       const { labelWork } = await loadSessionSourceGate();
       // A coordinate system picked meanwhile can place a layer elsewhere in the scene.
@@ -2031,8 +2069,8 @@ export async function restoreHeldSessionWork(deps: SessionIoDeps, openedLayerId:
       if (framesNow() !== movedAgainst) return await restoreHeldSessionWork(deps, openedLayerId, slot);
       placed = {
         ...placed,
-        measurements: labelWork(placed.measurements, checks, originOf, held.upAxis),
-        annotations: labelWork(placed.annotations, checks, originOf, held.upAxis),
+        measurements: placed.measurements.flatMap((m) => labelWork([m], checks, originOf, axisOf(m))),
+        annotations: placed.annotations.flatMap((a) => labelWork([a], checks, originOf, axisOf(a))),
       };
     }
   }

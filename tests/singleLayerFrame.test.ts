@@ -120,6 +120,7 @@ describe('one placed scan left open after the anchor closed: session', () => {
 
   function deps(ms: Measurement[], src: ProjectFrameSources | null, camera: { position: V3; target: V3 }): SessionSnapshotDeps {
     const viewer = {
+      clouds: () => [],
       streamingCloud: null,
       measure: { unitSystem: 'metric', getMeasurements: () => ms },
       annotate: { getAnnotations: () => [] },

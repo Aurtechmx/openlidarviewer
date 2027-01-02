@@ -168,6 +168,40 @@ describe('openLocalHeavyLas — chunked LAZ routing', () => {
     expect(attached.sourcePointCount).toBe(120_000);
   });
 
+  it.each([
+    ['multichunk.laz', 50_000, { read: 50_000, declared: 120_000, lowCount: true }],
+    ['multichunk.laz', 70_000, { read: 70_000, declared: 120_000, lowCount: true }],
+    ['multichunk.laz', 100_000, { read: 100_000, declared: 120_000, lowCount: true }],
+    ['multichunk-pdrf3.laz', 50_000, { read: 50_000, declared: 100_001, lowCount: true, atLeast: true }],
+  ])('opens the declared points of %s when its header declares %i of them, and states the rest', async (name, declared, truncation) => {
+    const buffer = loadFixture(name);
+    const view = new DataView(buffer);
+    if (view.getUint8(25) === 4) view.setBigUint64(247, BigInt(declared), true);
+    else view.setUint32(107, declared, true);
+    const { file } = spyFile(name, buffer.byteLength);
+    const { deps, getAttached } = makeDeps();
+    const { env } = makeEnv({ buffer });
+
+    const result = await openLocalHeavyLas(file, new AbortController().signal, deps, env);
+
+    expect(result).toMatchObject({ status: 'attached' });
+    const attached = getAttached() as OlvTileSource;
+    expect(attached).toBeInstanceOf(OlvTileSource);
+    expect(attached.sourcePointCount).toBe(declared);
+    expect(attached.truncation).toEqual(truncation);
+  });
+
+  it('refuses a heavy LAZ that declares 0 points over chunks that hold some, and names the count', async () => {
+    const buffer = loadFixture('multichunk.laz');
+    new DataView(buffer).setBigUint64(247, 0n, true);
+    const { file } = spyFile('multichunk.laz', buffer.byteLength);
+    const { deps } = makeDeps();
+    const { env, runIndex } = makeEnv({ buffer });
+
+    await expect(openLocalHeavyLas(file, new AbortController().signal, deps, env)).rejects.toThrow('the header declares 0 points, but its chunks hold 120,000');
+    expect(runIndex).not.toHaveBeenCalled();
+  });
+
   it('fails closed on a heavy LAZ with no usable chunk table, never dispatching a build', async () => {
     const buffer = pointwiseLaz();
     const { file, arrayBuffer } = spyFile('pointwise.laz', buffer.byteLength);

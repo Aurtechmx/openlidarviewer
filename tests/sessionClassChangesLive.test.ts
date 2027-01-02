@@ -3,13 +3,14 @@
  * what is collected, what is refused, and what a restore leaves on the scan.
  */
 import { CLASSIFIER_METHOD_TAG as TAG } from '../src/render/class/deriveClassification';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { PointCloud, type ClassMark, type ClassState, type DerivedRunMark } from '../src/model/PointCloud';
 import { ClassEditHistory, recordClassAttach, recordClassEdit, stepClassEdit } from '../src/render/measure/classEditHistory';
 import { ClassificationEpochs } from '../src/render/measure/classificationEpoch';
 import { classificationDiffersFromSource } from '../src/export/fullResClassGuard';
 import { markSourceDigestSettled, rememberCloudFile } from '../src/io/sourceFiles';
 import { parseSession, serializeSession } from '../src/io/session';
+import { setCloudUpResolver } from '../src/render/layerUpRegistry';
 import { classificationOriginValue } from '../src/io/exporters';
 import { encodeClassCodes, hashClassCodes, type SessionClassChanges } from '../src/io/sessionClassChanges';
 import {
@@ -114,7 +115,9 @@ describe('collecting class changes for a save', () => {
   it('records the method, fill mark and support of derived classes, and the frame they were made under', () => {
     const v = scene(cloud('a.ply', 100, { classes: false, sha: SHA_A }));
     v.applyDerivedClassification('v0', new Uint8Array(100).fill(2), TAG, { filled: true, support: 0.61 });
+    setCloudUpResolver(() => [0, 0, 1]); // a projected coordinate system has Z up
     const e = save(v, 'projected|32615|1').block!.layers[0]!;
+    setCloudUpResolver(null);
     expect(e).toMatchObject({ state: 'derived', method: TAG, filled: true, support: 0.61, frame: 'projected|32615|1' });
     expect(e.frameStale).toBeUndefined();
   });
@@ -300,7 +303,7 @@ describe('restoring class changes', () => {
     const v = scene(cloud('a.las', 100, { sha: SHA_A }));
     const note = restore(v, block, { frame: 'feet' });
     expect(v.getCloud('v0')!.derivedClassificationFrameInvalid).toBe(true);
-    expect(note).toMatch(/The filled classes on a\.las were made under another coordinate system, so Analyse leaves out every class on that scan, the file's own included\. Where the Classes page offers Restore earlier classes, press it, then Fill unclassified points\./);
+    expect(note).toMatch(/The filled classes on a\.las were made under another coordinate system or up axis, so Analyse leaves out every class on that scan, the file's own included\. Where the Classes page offers Restore earlier classes, press it, then Fill unclassified points\./);
     expect(note).not.toMatch(/check them before analysing/);
     expect(note).not.toMatch(/run Auto-classify/);
   });
@@ -318,7 +321,7 @@ describe('restoring class changes', () => {
     const d = saved(derive, undefined, 'metres');
     const w = scene(cloud('a.las', 100, { sha: SHA_A }));
     const dNote = restore(w, d.block, { frame: 'feet', classifierFrame: { isGeographic: false, verticalScaleState: 'invalid' } });
-    expect(dNote).toMatch(/The derived classes on a\.las were made under another coordinate system, so Analyse leaves them out\. Auto-classify scan cannot run here: the height unit/);
+    expect(dNote).toMatch(/The derived classes on a\.las were made under another coordinate system or up axis, so Analyse leaves them out\. Auto-classify scan cannot run here: the height unit/);
     expect(dNote).not.toMatch(/run Auto-classify again/);
   });
 
@@ -490,5 +493,48 @@ describe('restoring class changes', () => {
     const { block } = saved(lasso);
     const v = scene();
     expect(restore(v, block, { activeId: null })).toMatch(/not open/);
+  });
+});
+
+describe('derived classes and the up axis they were made along', () => {
+  afterEach(() => setCloudUpResolver(null));
+  const derived = (): FakeViewer => {
+    const v = scene(cloud('room.ply', 100, { classes: false, sha: SHA_A }));
+    v.applyDerivedClassification('v0', new Uint8Array(100).fill(2), TAG);
+    return v;
+  };
+  const reopened = (): FakeViewer => scene(cloud('room.ply', 100, { classes: false, sha: SHA_A }));
+  const axis = (up: 'y' | 'z'): void => setCloudUpResolver(() => (up === 'z' ? [0, 0, 1] : [0, 1, 0]));
+  const staleAfter = (v: FakeViewer): boolean => v.getCloud('v0')!.derivedClassificationFrameInvalid;
+
+  for (const up of ['y', 'z'] as const) {
+    it(`stay current when the scan opens with the same axis, ${up.toUpperCase()}`, () => {
+      axis(up);
+      const v = reopened();
+      restore(v, throughFile(save(derived(), 'local||1').block), { frame: 'local||1' });
+      expect(v.getCloud('v0')!.classificationProvenance).toBe('derived');
+      expect(staleAfter(v)).toBe(false);
+    });
+  }
+
+  it('are out of date when the scan opens with the other axis', () => {
+    for (const [then, now] of [['y', 'z'], ['z', 'y']] as const) {
+      axis(then);
+      const block = throughFile(save(derived()).block);
+      axis(now);
+      const v = reopened();
+      expect(restore(v, block)).toContain('made under another coordinate system or up axis');
+      expect(staleAfter(v)).toBe(true);
+    }
+  });
+
+  it('of a session whose key has no axis were made along Z', () => {
+    axis('z');
+    const block = throughFile(save(derived(), 'local||1').block)!;
+    expect(block.layers[0]!.frame).toBe('local||1');
+    axis('y');
+    const v = reopened();
+    restore(v, block, { frame: 'local||1' });
+    expect(staleAfter(v)).toBe(true);
   });
 });

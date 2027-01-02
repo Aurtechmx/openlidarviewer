@@ -259,10 +259,10 @@ export class InspectTool {
   private readonly _moveBtn: HTMLButtonElement;
   /** The camera has the pointer (Move view, or Space held); picks wait. */
   private _moving = false;
-  /** Whether the Render-local disclosure was left open, so the next pick keeps it. */
-  private _localOpen = false;
-  /** Whether the witness section was left open; the card is filled again on each pick. */
-  private _witnessOpen = false;
+  // The card's two sections, as last built. The next pick reads from them whether they
+  // were left open: their toggle event can come after that pick.
+  private _localSection: HTMLDetailsElement | null = null;
+  private _witnessSection: HTMLDetailsElement | null = null;
   private readonly _onKey = (e: KeyboardEvent): void => { this.copyKey(e); };
 
   private _active = false;
@@ -391,15 +391,12 @@ export class InspectTool {
   setCoordinateContext(ctx: CoordinateContext): void {
     const changed = !sameCoordinateContext(this._coordContext, ctx);
     this._coordContext = ctx;
-    if (!this._selected) return;
-    if (changed) {
-      // Another CRS or another active layer needs a new pick. The held point was
-      // rounded for the old frame, so relabelling it would show wrong values.
-      this._dropPoint();
-      return;
-    }
-    // Same frame sent again: repaint so the card stays current.
-    this._fillCard(this._selected.info);
+    // The same frame sent again changes no row. Rebuilding the card would take
+    // away a heading that is being pressed, and the click with it.
+    if (!this._selected || !changed) return;
+    // Another CRS or another active layer needs a new pick. The held point was
+    // rounded for the old frame, so relabelling it would show wrong values.
+    this._dropPoint();
   }
 
   /** Clear the held point: the card closes and the hint asks for a point. */
@@ -672,8 +669,8 @@ export class InspectTool {
       const xy = crs?.kind === 'geographic' ? 7 : 3;
       const details = document.createElement('details');
       details.className = 'olv-inspect-local';
-      details.open = this._localOpen;
-      details.addEventListener('toggle', () => { this._localOpen = details.open; });
+      details.open = this._localSection?.open ?? false;
+      this._localSection = details;
       const summary = document.createElement('summary');
       summary.className = 'olv-inspect-local-summary';
       summary.textContent = 'Render-local coordinates';
@@ -873,8 +870,8 @@ export class InspectTool {
     ]);
     const details = document.createElement('details');
     details.className = 'olv-witness-details';
-    details.open = this._witnessOpen;
-    details.addEventListener('toggle', () => { this._witnessOpen = details.open; });
+    details.open = this._witnessSection?.open ?? false;
+    this._witnessSection = details;
     details.append(summary, grid);
     return details;
   }

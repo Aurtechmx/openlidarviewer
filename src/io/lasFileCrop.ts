@@ -14,6 +14,7 @@
  * are the ones a full load of the file gives it, and the cloud is built by
  * {@link lasCropCloud} with the same metadata, declarations and sanitising.
  */
+import { boundLasRecords, lasRecordsToRead, recordsPastCount } from './lasRecordsPastCount';
 import { parseLasHeader, assertReadableLaszipVlr, type LasHeader } from './lasHeader';
 import { attachEvlrCrs, getLazPerf, lasCropCloud, readLasHead } from './loadLas';
 import {
@@ -24,7 +25,7 @@ import {
   type RawPoints,
 } from './lasDecodeShared';
 import { FLAG_NOT_A_FLAG, GPS_TIME_VALID_FIELD, INTENSITY_VALID_FIELD, RGB_VALID_FIELD } from './lasExtraBytes';
-import { findLaszipVlr, readLazChunkTable } from './heavy/lazChunkTable';
+import { findLaszipVlr, lazRecordsPastCount, readLazChunkTable } from './heavy/lazChunkTable';
 import { CHUNK_DECODE_FORMATS, decodeLazChunkLocal, jobFor, placeChunk, type PlannedChunk } from './heavy/decodeLazChunked';
 import { LocalFileRangeSource } from './range/LocalFileRangeSource';
 import { LoadError } from './loadErrors';
@@ -169,19 +170,26 @@ async function walkLaz(file: File, header: LasHeader, ctx: DecodeContext, signal
 /**
  * Read the records of `file` that `keep` accepts. Throws
  * {@link LasCropTooLargeError} past `maxKept`, a LoadError for a file the
- * reader cannot read in parts, and the abort reason when cancelled.
+ * reader cannot read in parts or whose header declares fewer points than it
+ * holds, and the abort reason when cancelled.
  */
 export async function readLasFileCrop(o: LasFileCropOptions): Promise<LasFileCrop> {
   const { file, signal } = o;
   const head = await readLasHead(file, o.name);
   const header = parseLasHeader(head);
-  await attachEvlrCrs(header, head, async (offset, length) => file.slice(offset, offset + length).arrayBuffer(), file.size);
+  const read = async (offset: number, length: number): Promise<ArrayBuffer> => file.slice(offset, offset + length).arrayBuffer();
+  await attachEvlrCrs(header, head, read, file.size);
   const origin: [number, number, number] = [o.origin[0], o.origin[1], o.origin[2]];
   const ctx = decodeContext(header, origin);
   const laz = findLaszipVlr(head) !== null;
   if (laz) assertReadableLaszipVlr(head, o.name);
   const len = header.pointDataRecordLength;
-  const total = laz ? header.pointCount : Math.min(header.pointCount, Math.max(0, Math.floor((file.size - header.offsetToPointData) / len)));
+  if (!laz) await boundLasRecords(header, file.size, read);
+  const past = laz
+    ? await lazRecordsPastCount(header, head, new LocalFileRangeSource(file), signal)
+    : await recordsPastCount(header, file.size, read);
+  if (past) throw new LoadError('malformed-file', past.warning);
+  const total = laz ? header.pointCount : lasRecordsToRead(header, file.size);
   const facts: FileFacts = { maxRgb: 0, exact: true, notFlag: 0 };
   const keepTest = (part: RawPoints, n: number, push: (j: number) => void): void => {
     const p = part.positions;

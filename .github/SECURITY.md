@@ -131,11 +131,15 @@ its SBOM, but they are kept current by Dependabot like the rest.
 These are known and accepted, with the reason:
 
 - `connect-src 'self' https:` lets the app fetch any HTTPS host, which Open from
-  URL needs for COPC, EPT and 3D Tiles. Remote fetches send no credentials,
-  follow no redirects and send no referrer.
+  URL needs for COPC, EPT and 3D Tiles. Remote fetches send no credentials and
+  no referrer. Scans, tiles and images opened from a URL follow no redirects.
+  The first request of a survey search and the request that signs a tile link
+  go to one fixed host and follow a redirect from it.
 - Remote URLs to private and loopback addresses are refused by host name. A
   public name that resolves to a private address is not caught; no credentials
   are sent with such a request.
+- A prepared file can use up the memory or the time of the browser tab that
+  opens it, until the tab is closed.
 - `frame-ancestors` is set in `_headers` and `.htaccess`, and a browser ignores
   it in a meta tag. On a host that applies neither file, the app checks its own
   framing at start-up and, framed by a page that is not on the deployer's

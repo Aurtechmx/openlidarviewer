@@ -255,9 +255,9 @@ function readBinary(buffer: ArrayBuffer, layout: PcdBodyLayout, fieldIndices: re
   const lengths = new DataView(buffer, layout.bodyOffset, 8);
   const compressedSize = lengths.getUint32(0, true);
   const decompressedSize = lengths.getUint32(4, true);
-  if (layout.bodyOffset + 8 + compressedSize > buffer.byteLength || points * rowSize > decompressedSize) return null;
-  const payload = decompressLzf(new Uint8Array(buffer, layout.bodyOffset + 8, compressedSize), decompressedSize);
-  if (payload === null) return null;
+  if (layout.bodyOffset + 8 + compressedSize > buffer.byteLength || points * rowSize !== decompressedSize) return null;
+  const payload = new Uint8Array(decompressedSize);
+  if (!walkPcdLzf(new Uint8Array(buffer, layout.bodyOffset + 8, compressedSize), decompressedSize, payload)) return null;
   const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
   for (const field of raw) {
     const base = points * byteOffsets[field.index];
@@ -275,13 +275,12 @@ function readBinary(buffer: ArrayBuffer, layout: PcdBodyLayout, fieldIndices: re
 }
 
 /**
- * Decompress one LZF chunk to exactly `outLength` bytes, or `null` when the
- * stream is not valid LZF for that length. The same algorithm and bounds
- * checks as PCDLoader's decoder, which has already read this chunk once; it is
- * read again here because PCDLoader keeps only float32 positions.
+ * Walk one LZF chunk and say whether it is valid and fills exactly `outLength`
+ * bytes. With `out` the bytes are written there; without it nothing is
+ * allocated. PCDLoader leaves the rest of a chunk that ends early at zero, which
+ * would read as points at 0, 0, 0, so the chunk is walked before it is decoded.
  */
-function decompressLzf(input: Uint8Array, outLength: number): Uint8Array | null {
-  const out = new Uint8Array(outLength);
+export function walkPcdLzf(input: Uint8Array, outLength: number, out?: Uint8Array): boolean {
   const n = input.length;
   let ip = 0;
   let op = 0;
@@ -289,23 +288,24 @@ function decompressLzf(input: Uint8Array, outLength: number): Uint8Array | null 
     let ctrl = input[ip++];
     if (ctrl < 32) {
       ctrl++;
-      if (op + ctrl > outLength || ip + ctrl > n) return null;
-      out.set(input.subarray(ip, ip + ctrl), op);
+      if (op + ctrl > outLength || ip + ctrl > n) return false;
+      if (out) out.set(input.subarray(ip, ip + ctrl), op);
       ip += ctrl;
       op += ctrl;
     } else {
       let len = ctrl >> 5;
       let ref = op - ((ctrl & 0x1f) << 8) - 1;
-      if (ip >= n) return null;
+      if (ip >= n) return false;
       if (len === 7) {
         len += input[ip++];
-        if (ip >= n) return null;
+        if (ip >= n) return false;
       }
       ref -= input[ip++];
       len += 2;
-      if (op + len > outLength || ref < 0 || ref >= op) return null;
-      for (let k = 0; k < len; k++) out[op++] = out[ref++];
+      if (op + len > outLength || ref < 0 || ref >= op) return false;
+      if (out) for (let k = 0; k < len; k++) out[op++] = out[ref++];
+      else op += len;
     }
   }
-  return out;
+  return op === outLength;
 }

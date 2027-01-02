@@ -28,7 +28,7 @@ function scene(result: { notPlaced?: string; worldFile?: object } = {}) {
   const notices: string[] = [];
   const errors: string[] = [];
   const viewer = {
-    getCloud: () => ({ name: 'site.las' }),
+    getCloud: () => ({ name: 'site.las', classification: new Uint8Array(1), normals: new Float32Array(3) }),
     isCloudVisible: () => true,
     streamingCloud: null,
     exportImage: async (mode: string) => {

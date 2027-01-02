@@ -438,10 +438,9 @@ describe('a header that declares more points than the last chunk holds', () => {
         const file = forged(lasToLaz(source), { count });
         const got = await loadLas(file, 'laz');
         expect(got.positions).toEqual(want.subarray(0, count * 3));
-        // The table lists the chunks of the header count, so a lower count can leave this path to the other decoder.
+        // A lower count leaves chunks over in the table, and the first ones give the declared points.
         const chunked = await decodeLazChunkedSequential(file, parseLasHeader(file), [0, 0, 0]);
-        if (count > 50_000) expect(chunked?.positions).toEqual(want.subarray(0, count * 3));
-        else expect(chunked).toBeNull();
+        expect(chunked?.positions).toEqual(want.subarray(0, count * 3));
       }
     });
   }

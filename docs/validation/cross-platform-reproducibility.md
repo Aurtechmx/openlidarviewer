@@ -21,9 +21,7 @@ workflow run 30332869792. The comparator reports `status: reproduced` and
 
 The two legs produced identical science-scoped output from the same seeded
 fixture. 15 artifact hashes and 18 scalar values were compared at a tolerance of
-exactly zero; none differ. The source cloud hashed the same on both platforms, so
-a downstream difference would have been a property of the analysis rather than of
-its input.
+exactly zero; none differ. The source cloud hashed the same on both platforms.
 
 | Field | Value |
 |---|---|
@@ -42,15 +40,14 @@ published with the value each platform reported.
 produces one leg and reports `single-platform` with `claimEstablished: false`.
 That is not the verdict the tracked evidence carries.
 
-## What the comparator excludes, and why
+## What the comparator excludes
 
 Three fields are outside the comparison by construction rather than by
 tolerance. Timestamps are wall-clock readings, stripped from every hashed
 artifact and recorded per platform. Archive paths are relative in every manifest
 and belong to no hash, because each runner has its own workspace root. Build
-identity embeds the commit and the runtime that produced it, which is why the
-scientific record and the processing manifest are seeded from it and compared
-separately from the science.
+identity embeds the commit and the runtime that produced it. The scientific
+record and the processing manifest are seeded from it and compared separately.
 
 Runtimes are reported per platform and never pooled; the suite measures output
 identity, not which host is faster.

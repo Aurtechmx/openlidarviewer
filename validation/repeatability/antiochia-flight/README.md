@@ -66,7 +66,7 @@ sampled opposite halves of a cell would differ by about 0.2 m from point
 placement alone; the plane removes that, and its residual is what the exclusion
 rule tests.
 
-## Exclusion rule, and what it cost
+## Exclusion rule
 
 | Step | Rule | Cells left |
 |---|---|---|

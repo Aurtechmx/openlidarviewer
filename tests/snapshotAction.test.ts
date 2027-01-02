@@ -60,6 +60,25 @@ describe('Save view snapshot', () => {
     expect(stamp.mock.calls[0][1]).toMatchObject({ colorMode: 'classification' });
   });
 
+  it('names the file after the scan in the picture when another scan becomes active while the PNG is encoded', async () => {
+    let active = 'north-quarry';
+    let at = new Date(2026, 9, 25, 14, 3, 9);
+    const download = vi.fn();
+    const toast = vi.fn();
+    const v = viewer({
+      snapshot: async (o) => {
+        o.onOverlays?.();
+        await Promise.resolve();
+        active = 'south-bridge';
+        at = new Date(2026, 9, 25, 14, 3, 12);
+        return new Blob(['png']);
+      },
+    });
+    await saveSnapshot({ viewer: v, classScopeStamp: () => '', referencePlaneNote: () => null, onError: vi.fn(), download, toast, baseName: () => active, now: () => at });
+    expect(download).toHaveBeenCalledWith(expect.any(Blob), 'north-quarry-view-20261025-140309.png');
+    expect(toast).toHaveBeenCalledWith('Snapshot saved as north-quarry-view-20261025-140309.png.');
+  });
+
   it('names the file after the scan and the moment, and falls back to the app name', () => {
     const at = new Date(2026, 0, 2, 3, 4, 5);
     expect(snapshotFileName('survey', at)).toBe('survey-view-20260102-030405.png');

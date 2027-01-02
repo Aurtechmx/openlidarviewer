@@ -94,10 +94,10 @@ test('Undo of a clipping box corner, and a unit switch, keep the box that follow
 
   await page.locator('.olv-measure-undo').click();
   await expect(card).toBeHidden();
-  await page.evaluate(() => (window as unknown as { __OLV_TEST_API__: Api }).__OLV_TEST_API__.placeMeasurementPoint({ x: -3, y: 2, z: -3 }));
+  await page.evaluate(() => (window as unknown as { __OLV_TEST_API__: Api }).__OLV_TEST_API__.placeMeasurementPoint({ x: -3, y: -3, z: 2 }));
   await expect(isolate).toBeVisible({ timeout: 10_000 });
   await isolate.click();
-  // Both corners are at one height (Y in this scan), so only a clip at the scan's full height keeps these points.
+  // Both corners are at one height (Z in this scan), so only a clip at the scan's full height keeps these points.
   await expect(page.locator('.olv-ss-clip')).toHaveText(/^Clipped: [1-9][\d,]* of 3,600 points · Showing inside box$/);
 });
 

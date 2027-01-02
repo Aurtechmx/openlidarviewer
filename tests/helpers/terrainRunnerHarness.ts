@@ -19,6 +19,7 @@ import type { Viewer } from '../../src/render/Viewer';
 import type { AnalysePanel } from '../../src/ui/AnalysePanel';
 import type { CrsService } from '../../src/geo/CrsService';
 import type { SourceFloat32Step } from '../../src/model/PointCloud';
+import type { Truncation } from '../../src/io/truncation';
 import type { ScanFacts } from '../../src/process/ProcessPlan';
 import type { ScanStoryInputs } from '../../src/intelligence/scanStory';
 import type { LaunchFrameContext } from '../../src/terrain/contourStudio/contourStudioLaunchStateFromResult';
@@ -80,7 +81,7 @@ export function terrainRunnerHarness(opts: {
   /** Extra point-count fields of the loaded layers, by id; the active scan is `scan-1`. */
   layers?: Readonly<Record<string, object>>;
   /** The viewer's streamed scan, when one is open. */
-  streamingCloud?: { readonly sourcePointCount: number | null; readonly sourceFloat32?: SourceFloat32Step };
+  streamingCloud?: { readonly sourcePointCount: number | null; readonly sourceFloat32?: SourceFloat32Step; readonly truncation?: Truncation | null; readonly renderOrigin?: readonly [number, number, number]; readonly dataBounds?: () => readonly number[] };
   /** Replaces {@link METRE_GRID}; null is a scan with no CRS. */
   crs?: object | null;
 } = {}): TerrainRunnerHarness {

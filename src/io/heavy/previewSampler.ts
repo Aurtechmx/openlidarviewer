@@ -31,9 +31,10 @@
 import { lasOriginFor } from '../lasDataOrigin';
 import { lazRecord0 } from './lazRecord0';
 import type { RangeSource } from '../range/RangeSource';
+import type { Truncation } from '../truncation';
 import { decodeContext, finalizeRawColors } from '../lasDecodeShared';
 import { openSlicedLas } from './slicedLasReader';
-import { readLazChunkTable } from './lazChunkTable';
+import { lazRecordsPastCount, MAX_HEAD_BYTES, readLazChunkTable } from './lazChunkTable';
 import { withinDecodedByteBudget } from './heavyByteBudget';
 import { CHUNK_DECODE_FORMATS, decodeLazChunkLocal } from './decodeLazChunked';
 import { getLazPerf } from '../lazDecode';
@@ -58,6 +59,8 @@ export interface PreviewSample {
   /** The file's tight extent in local (render) space, from the LAS header. */
   readonly localMin: [number, number, number];
   readonly localMax: [number, number, number];
+  /** The points the file's reader reads against those it declares or holds, as the finished index states them; absent for a whole read. */
+  readonly truncation?: Truncation;
 }
 
 export interface PreviewSampleOptions {
@@ -182,6 +185,7 @@ async function sampleLas(
     origin: opened.origin,
     localMin: min,
     localMax: max,
+    truncation: opened.truncation ?? (opened.complete ? undefined : { read: total, declared: opened.declaredPointCount }),
   };
 }
 
@@ -208,6 +212,8 @@ async function sampleLaz(
   const total = header.pointCount;
   if (total < MIN_PREVIEW_POINTS) return null;
 
+  const head = await range.readRange(0, Math.min(await range.size(), header.offsetToPointData, MAX_HEAD_BYTES), signal);
+  const past = await lazRecordsPastCount(header, head, range, signal);
   const choice = lasOriginFor(header, await lazRecord0(range, header, undefined, signal));
   const origin = choice.origin;
   const ctx = decodeContext(header, origin);
@@ -287,6 +293,7 @@ async function sampleLaz(
     origin,
     localMin: min,
     localMax: max,
+    truncation: past?.truncation,
   };
 }
 

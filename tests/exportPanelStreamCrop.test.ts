@@ -4,6 +4,7 @@
  * cloud with the scope and basis lines the read gave, and never builds the
  * display sample. A refusal and a cancel write nothing and say so.
  */
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { FakeEl } from './helpers/exportPanelPillDomFake';
 
@@ -107,6 +108,48 @@ describe('Export panel, streamed COPC at full resolution', () => {
     // The display-view hint is for an unticked box; ticked, the read is the file's.
     expect(q._summaryNote.textContent).not.toMatch(/reduced display view/);
     setClipOn(null);
+  });
+
+  it('states the basis of a file streamed from disk, and says why nothing is written of one that was not read whole', async () => {
+    const { setClipOn } = await import('../src/render/clip/clipScope');
+    let hints: string[] = [];
+    const lines = async (truncation: unknown): Promise<string[]> => {
+      const { p } = await panelWith(async () => ({ refusal: 'x' }), undefined, { streamCrop: { sourceTotal: () => 100, wholeFile: () => true, truncation: () => truncation, read: async () => ({ refusal: 'x' }) } });
+      const q = p as unknown as { _summary: FakeEl; refreshSummary(): void };
+      q.refreshSummary();
+      p._renderFullResRow();
+      hints = p._fullResRow.findByClass('olv-export-fullres-hint').map((h) => h.textContent);
+      return q._summary.findByClass('olv-export-summary-line').map((l) => l.textContent);
+    };
+    const [low, cut] = [{ read: 100, declared: 300, lowCount: true }, { read: 100, declared: 300 }];
+    for (const [clip, which, whole] of [
+      [null, 'Every point of the file', 'Point basis: full file'],
+      ['keep-inside', 'Every point inside the clip box', 'Point basis: full file, clipped'],
+      ['keep-outside', 'Every point outside the clip box', 'Point basis: full file, clipped'],
+    ] as const) {
+      setClipOn(clip);
+      const head = ['Format: LAS 1.4', `${which}, read again from the file in parts`];
+      expect(await lines(null)).toEqual([...head, whole]);
+      // The export of such a file is refused, with or without a clip box.
+      expect(await lines(low)).toEqual([
+        'Nothing can be exported at full resolution: the header declares 100 points, but the file holds 300.',
+        'Correct the point count in the header and open the file again.',
+        'Point basis: truncated file (100 of 300 points read)',
+      ]);
+      expect(hints).toEqual([]);
+      expect((await lines({ ...low, atLeast: true }))[0]).toBe('Nothing can be exported at full resolution: the header declares 100 points, but the file holds at least 300.');
+      expect((await lines({ ...low, read: 1 }))[0]).toBe('Nothing can be exported at full resolution: the header declares 1 point, but the file holds 300.');
+      expect(await lines(cut)).toEqual([
+        'Nothing can be exported at full resolution: the file holds 100 of the 300 points its header declares.',
+        'Open a complete copy of the file, or open this one in full to export it with the shortfall recorded.',
+        'Point basis: truncated file (100 of 300 declared points read)',
+      ]);
+      expect(hints).toEqual([]);
+    }
+    setClipOn(null);
+    // The shell hands the panel the truncation the stream carries.
+    const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
+    expect(main).toMatch(/streamCrop: \{.*wholeFile: .*truncation: \(\) => viewer\?\.streamingCloud\?\.truncation \?\? null, read: /);
   });
 
   it('with full resolution ticked, the reduced-copy caption names what the read from the file loses', async () => {

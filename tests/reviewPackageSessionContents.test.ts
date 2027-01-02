@@ -26,7 +26,7 @@ vi.mock('../src/ui/flightPathDialog', () => ({ openFlightPathDialog: () => {} })
 
 import { FakeEl, installLiveFakeDom } from './helpers/liveFakeDom';
 import { restoreFlightPathFromSession, removeFlightPath } from '../src/app/flightPathWiring';
-import { withoutFlightPath } from '../src/app/packagePictureHold';
+import { flightPathRevision, withPackageFlightPath, withoutFlightPath } from '../src/app/packagePictureHold';
 import { serializeSession, parseSession, type InspectionSession } from '../src/io/session';
 import { sha256OfBytes } from '../src/io/heavy/sha256OfBytes';
 import { assembleReviewPackage, PACKAGED_SESSION_PATH, type AssembleInput } from '../src/review/assemblePackage';
@@ -192,6 +192,28 @@ describe('the flight path in the picture', () => {
     expect(await withoutFlightPath(async () => paths.shown)).toBe(0);
     expect(paths.shown).toBe(1);
     await expect(withoutFlightPath(async () => { throw new Error('no picture'); })).rejects.toThrow('no picture');
+    expect(paths.shown).toBe(1);
+  });
+  it('hides a same-name replacement until a failed capture finishes and then shows the new one', async () => {
+    restoreFlightPathFromSession(shell, FLIGHT);
+    const original = flightPathRevision();
+    await expect(withPackageFlightPath(original, async () => {
+      expect(paths.shown).toBe(1);
+      await Promise.resolve();
+      restoreFlightPathFromSession(shell, { ...FLIGHT, runs: [[7, 8, 9, 10, 11, 12]] });
+      expect(paths.shown).toBe(0);
+      throw new Error('no picture');
+    })).rejects.toThrow('no picture');
+    expect(paths.shown).toBe(1);
+    expect(await withPackageFlightPath(original, async () => paths.shown)).toBe(0);
+    expect(await withPackageFlightPath(flightPathRevision(), async () => paths.shown)).toBe(1);
+    expect(paths.shown).toBe(1);
+  });
+  it('keeps a newly restored path hidden throughout a capture with no saved path', async () => {
+    await withoutFlightPath(async () => {
+      restoreFlightPathFromSession(shell, FLIGHT);
+      expect(paths.shown).toBe(0);
+    });
     expect(paths.shown).toBe(1);
   });
   it('takes the picture as usual with no path held', async () => {

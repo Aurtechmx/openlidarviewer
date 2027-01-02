@@ -61,8 +61,8 @@ strength. The rising limb is not resolvable: the 50k→250k gain is about 7 %
 against within-tier coefficients of variation of 0.09 and 0.13 on those two
 tiers, inside the noise of the machine. The falling limb is larger than the
 noise: 1M runs 20 % below the 250k figure with a within-tier CV of 0.02, while
-peak RSS climbs from about 310 MiB at 250k to 870 MiB at 1M, which made
-allocator pressure the obvious candidate. The next section tests it.
+peak RSS climbs from about 310 MiB at 250k to 870 MiB at 1M. The next section
+tests allocator pressure as the cause.
 
 Process-per-tier isolation removed most, not all, of the memory confound. The
 identical 250k workload reports peak RSS around 310 MiB in a tier child and
@@ -121,8 +121,7 @@ where it peaks is the one forced GC cannot relieve.
 Forced GC moves the peak of the curve and leaves the trough. The 50k, 100k and
 250k tiers get slower under it (220 to 263 ms, 377 to 451, 871 to 927), the
 cost of re-growing a freshly compacted heap, and this lower reference point is
-the whole reason the measured drop shrinks from about 30 % to about 21 %. It
-carries no information about the limb itself.
+why the measured drop shrinks from about 30 % to about 21 %.
 
 This is one experiment on one machine, with four ladders per mode and five
 recorded runs per tier. The host was not idle (load average 5.91 to 9.10 on 14
@@ -187,7 +186,7 @@ and NumPy's default, and every summary file states it. `sd` is the sample (n −
 sd/mean; with fewer than two runs both are reported as unavailable with a
 reason rather than as zero. Where a table gives a peak-memory figure it names
 its estimator in the column header: median across runs and max are given
-separately, never one silently standing in for the other.
+separately.
 
 Results are written to `benchmark-results/`. `latest/` is replaced on every run,
 `archive/<UTC timestamp>-<short commit>/` is immutable and a second write to an
@@ -262,9 +261,8 @@ suppressed.
 The generator's PRNG is integer arithmetic and exact on any engine. Its surface
 uses `Math.sin`, `Math.cos` and `Math.exp`, which ECMAScript leaves
 implementation-defined, and `syntheticCloud.ts` flags this in its header as the
-one place byte identity depends on the engine. A failure there would be a
-portability result about transcendental functions, not a defect to normalise
-away or grounds for widening the comparison.
+one place byte identity depends on the engine. A failure there is
+reported as a portability result about transcendental functions.
 
 ### Byte order is a precondition
 
@@ -313,16 +311,14 @@ npm run benchmark:backends:gpu   # the GPU leg, in a browser with a real adapter
 Results are written to `benchmark-results/backends/`, which holds one JSON per
 leg, the comparison, and `comparison.md`.
 
-### The GPU leg has to prove a GPU ran
+### Evidence that a GPU ran
 
-Node exposes no WebGPU adapter, and the engine then silently returns the CPU
-reference, as it should for a user on a WebGL2-only device. A suite that
-compared whatever came back would compare the CPU against itself. Each leg
+Node exposes no WebGPU adapter, and the engine then returns the CPU
+reference. Each leg
 therefore records what it requested and what the engine's own
 `getComputePath()` said executed. The comparator reads the second. A GPU
-claim is believed only from a browser leg carrying an adapter descriptor read
-from `navigator.gpu`. Nothing in Node can produce one, so an injected backend
-factory cannot dress the CPU implementation up as a GPU.
+result is accepted only from a browser leg carrying an adapter descriptor read
+from `navigator.gpu`, which Node cannot produce.
 
 When the requested backend did not execute, the status is `backend-unavailable`
 and the comparison is suppressed. No tolerance is evaluated and no agreement is
@@ -422,15 +418,12 @@ follows from the plane. These are asserted.
 Variable. Properties of the sample: the extreme elevations are order
 statistics of the draw, the surviving return count is the ground filter's
 verdict on one set of returns, the contour counts follow the realised surface. A
-distribution is reported and nothing is asserted, because an assertion over a
-random quantity either holds by construction or fails at a rate nobody chose.
+distribution is reported and nothing is asserted.
 
-There is no third category. `contourIntervalM` is the quantity that invites one:
-every seed in the recorded sweep landed on 0.5 m, but the interval is selected
-from the realised relief, so it is a function of the sample and is classified
-variable. One distinct value over a finite sweep is not invariance.
+`contourIntervalM` is classified variable too. Every seed in the recorded sweep
+gave 0.5 m, but the interval is selected from the realised relief.
 
-### What was asserted, and what it cost
+### Asserted quantities
 
 | quantity | unit | value over 32 seeds | observed range | tolerance | fraction of tolerance used |
 | --- | --- | --- | --- | --- | --- |
@@ -453,9 +446,7 @@ sd *s* into sqrt(12)·*s*/(8·cellSize) = 0.217·*s* per gradient component;
 averaging over 9,604 interior cells divides by 98, and a factor 3 is carried for
 the overlap between neighbouring stencils. That predicts a seed-to-seed sd of
 7.4e-5 and a 32-draw range near 3e-4, and the tolerance is twice that. The
-observed range used 8.6 % of it. The bound is conservative and is reported as a
-bound; if a future sweep consumed it, that would show this derivation to be
-wrong.
+observed range used 8.6 % of it.
 
 ### What varies, and by how much
 
@@ -540,7 +531,7 @@ quantity, and every parameter other than the seed. So is real scan data: one
 synthetic generator with one surface model produces every fixture here, and the
 spread reported generalises to no field dataset.
 
-## Clean-clone CI: can a stranger reproduce this
+## Clean-clone CI
 
 ```
 npm run benchmark:clean-clone            # presence leg, seconds
@@ -572,7 +563,7 @@ that needs one fails there while passing in the working tree.
 `src/build/buildIdentity.ts` is in the script's required list because an
 ignore pattern can untrack it while every working tree still builds.
 
-### The check is proved capable of failing
+### Negative control
 
 `verify-clean-clone.mjs --drop <path>` removes a named file from the
 materialised tree and must exit non-zero. The workflow's `negative-control` job
@@ -596,8 +587,7 @@ air-gapped install, or a dependency later yanked from the registry. The
 workflow runs weekly as well as on tags for that reason: a clean-clone break is
 often caused by something outside the commit that broke it.
 
-Uncommitted work is invisible to the local script by design. It materialises
-`HEAD`, and a stranger only gets what was pushed.
+The local script materialises `HEAD`, so it does not test uncommitted work.
 
 ## The publication battery
 
@@ -818,8 +808,7 @@ Bounded memory and zero thrash hold at 1B points, and the scheduler cadence
 fits a 60-fps frame at 500M on this sandbox. The 250M tick latency is the weak
 point, as the table shows. The dispatcher refuses to start a decode that would
 take resident plus in-flight points past the hysteresis cap
-(`1.5 × pointBudget`), so residency is bounded by design rather than by orbit
-length. The harness bounds are upper limits set per tier.
+(`1.5 × pointBudget`), so residency does not grow with orbit length. The harness bounds are upper limits set per tier.
 
 ## Streaming fast-navigation measurement
 
@@ -846,7 +835,7 @@ comes from an existing interface: the source's `decodeMeta` /
 Supporting, directly measured: scheduler-tick CPU per frame, peak in-flight
 decode footprint, nodes resident / evicted, thrash events, peak resident points.
 
-### Node-simulated, and why
+### Simulated in Node
 
 Node has no render loop to time a frame and no GL context to build or upload a
 mesh. The harness marks `frameTimeMs` and `meshCreationMs` `unavailable` with a
@@ -879,7 +868,7 @@ arranges both without changing a scheduler setting:
   the clock), and revisits earlier targets inside the 5 s thrash window so an
   evicted region reloads.
 
-The point budget is set below the source point count on purpose: at a preset
+The point budget is set below the source point count: at a preset
 budget (2.5M points) a test-tractable fixture never evicts.
 
 ### Running it

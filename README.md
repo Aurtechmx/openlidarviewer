@@ -29,6 +29,7 @@ v0.7.3 is in development on `main`. The latest published release is v0.7.2.
 - Draw GeoTIFF images on the scan's ground plane, up to four at once.
 - Compare the terrain with surveyed checkpoints from a CSV or LandXML file: RMSE, NMAD and 95th percentile.
 - Read cell counts and ground heights inside a boundary from a GeoJSON file (preview).
+- Measure and draw one level of a building at a time, with an experimental floor plan.
 - Export LAZ, and open a scan straight from a ZIP or tar archive.
 - Attach photos and PDFs to an annotation.
 - Distance, height, angle and box results agree with independent programs on the same points, within tolerances set beforehand.
@@ -55,9 +56,9 @@ v0.7.3 also corrects some v0.7.2 results, such as a length on one scan while ano
 | | |
 |---|---|
 | ![Ljubljana city centre in its survey colours](docs/screenshots/viewer-colour.jpg) | ![Measuring a distance](docs/screenshots/measure-distance.jpg) |
-| Ljubljana's city centre, streamed in the colours recorded with the survey. | A 552.46 m distance across the Ljubljanica river. |
+| Ljubljana's city centre, streamed in the colours recorded with the survey. | A 549.29 m distance across the Ljubljanica river. |
 | ![Profile Workbench across the river](docs/screenshots/profile-workbench.jpg) | ![Drainage below the castle hill](docs/screenshots/flow-pulse-3d.jpg) |
-| A 715.77 m profile from the streets, across the river, to the castle hill. | Drainage paths below Ljubljana's castle hill, traced by Flow Pulse. |
+| A 710.50 m profile from the streets, across the river, to the castle hill. | Drainage paths below Ljubljana's castle hill, traced by Flow Pulse. |
 | ![Contours on a hillside](docs/screenshots/contours.jpg) | ![Contour map of the valley](docs/screenshots/contour-map.jpg) |
 | Contours in 3D on a wooded valley's ground surface. | The contour map PNG of the same valley. Dashed lines are not on measured ground. |
 

@@ -27,8 +27,7 @@ The corpus is frozen. Generation is seeded, coordinates are quantised to
 millimetres, and one digest covers all twelve scenes. That digest is pinned in
 `tests/classifierCorpus.test.ts`, which rebuilds the corpus and recomputes it,
 and in `scripts/verify-classifier-corpus.mjs`, which compares it against the
-record. A metric that rose because the scenes got easier would otherwise read
-exactly like a classifier that improved.
+record. A change in the scenes therefore shows as a changed digest.
 
 ## Corpus
 
@@ -121,10 +120,9 @@ Both are properties of the shared morphological core. The cross-implementation
 record in `validation/cross-implementation/pdal-pipeline/` reports the same
 shape for `classifyGroundSmrf` against `filters.smrf`: pooled ground recall
 0.739, with plane at 1.000, ridge at 0.716, rolling at 0.448 and low blunders at
-0.0099. That record compares two implementations. It does not say which one is
-right about the ground, because nobody surveyed those scenes either. The
-agreement between the two failure profiles is evidence that the mechanism sits
-in the method both implement, not evidence that either matches the world.
+0.0099. That record compares two implementations on scenes with no survey, so it does
+not say which one is right about the ground. The two failure profiles agree,
+which points to the method both implement.
 
 ### Mechanism 1: a below-ground return captures the grid minimum
 
@@ -146,7 +144,7 @@ Evidence, all from the `low-outliers` scene at the published parameters:
 | blunder depth as generated | 4.00 m |
 | largest threshold on the published window ladder | 2.70 m |
 
-The dose-response is the mechanism. One blunder damages its own cell and the
+One blunder damages its own cell and the
 cells whose bilinear DTM patch touches it, costing 1.5 % of ground. Thirty
 blunders across a 40 m scene put a pit inside every erosion window, so the
 opened surface collapses everywhere and no ground survives. The critical density
@@ -154,11 +152,9 @@ is reached when blunders sit closer together than the largest window run, which
 is 16 m at the published `maxObjectSizeM` of 20 m and a 1 m grid.
 
 The ground band needed to recover the true ground, 4.11 m, matches the blunder
-depth of 4.00 m. The surface is displaced by the blunder depth and by nothing
-else. The cut fires at every ladder step because the largest threshold the
+depth of 4.00 m. The cut fires at every ladder step because the largest threshold the
 ladder reaches, 2.70 m, is below that depth: raising `elevThresholdM` to 5 m
-recovers 0.94 of the ground without changing any other rule, which is the
-criterion `drop > elevThresholdM + slope × run` behaving exactly as written.
+recovers 0.94 of the ground without changing any other rule.
 
 The same mechanism explains a smaller number elsewhere. On the sibling
 implementation the surface under the PDAL low-blunder fixture sits 3.67 m below
@@ -182,7 +178,7 @@ cell size:
 | 8 | 1.50 m | 0.26 m | 2.75 m | 5.27 m |
 | 16 | 2.70 m | 0.50 m | 5.21 m | 6.21 m |
 
-The planar scene never crosses its allowance at any scale, which is why it
+The planar scene never crosses its allowance at any scale and
 scores 1.000. The ridge crosses from the first step, because its flanks fall at
 30 % and the tolerance encodes 15 %. Rolling terrain crosses at every step, and
 the shape of the crossing is the part no slope constant can fix: the drop is
@@ -207,21 +203,19 @@ Three candidate causes were tested and two are rejected.
 | `slope` 0.50 | 0.896 |
 
 Grid cell size is not the cause. Quartering it moves recall from 0.402 to 0.436
-and never approaches the planar result, so the feature wavelength against the
-cell is not what fails. The window run is the cause: shortening the ladder to a
+and never approaches the planar result. The window run is the cause: shortening the ladder to a
 2 m maximum object recovers 0.899, and raising the slope tolerance to the
 terrain's own 30 % recovers 0.721. On the ridge, a `slope` of 0.30 recovers
 1.000 exactly, which is the flank gradient.
 
-Both recoveries are trades and neither is a defect fix. A 2 m maximum window
+Both recoveries have a cost. A 2 m maximum window
 stops carving out anything larger than 2 m, so buildings survive into the
 bare-earth surface. A slope tolerance of 0.30 loosens the threshold everywhere,
 including on flat ground where it would admit low walls, vehicles and
-embankments as ground. This corpus does not measure that cost, so no default
-moved. Tuning either number against these twelve scenes would fit the corpus,
-not the terrain.
+embankments as ground. This corpus does not measure that cost, so the
+defaults are unchanged.
 
-## What changed, and what it moved
+## Version 2 compared with version 1
 
 Version 2 rejects low outliers before the grid minimum, and changes nothing
 else. A cell whose lowest return sits more than `elevThresholdM + slope ×
@@ -232,9 +226,8 @@ The comparison is against the neighbours and not within the cell. A cell on a
 building edge legitimately holds one ground return under several roof returns,
 and a within-cell gap rule discards that ground and lifts the surface onto the
 roof. A blunder is low relative to the terrain around it; a ground return under
-a roof is not. A cell holding a single return is left alone, because one return
-is one measurement and there is no evidence in it that it is a blunder. The
-sibling ground filter takes the same position for the same reason.
+a roof is not. A cell holding a single return is left alone, as in the sibling
+ground filter.
 
 Measured on the corpus, v1 to v2, macro-F1:
 
@@ -268,13 +261,12 @@ On `low-outliers` alone, ground recall goes from 0.000 to 1.000, building F1
 from 0.190 to 1.000, and the false-building rate from 0.749 to 0.000. The
 building numbers move because a surface pulled four metres down makes flat
 ground look like a tall smooth roof. Ten scenes are unchanged to four decimals.
-Rolling terrain gains 0.0017 of ground recall, which is a rounding-scale
-by-product and not a fix for mechanism 2.
+Rolling terrain gains 0.0017 of ground recall.
 
-## What is still broken
+## Remaining failures
 
 - Rolling and steep terrain. Ground recall stays at 0.402 and 0.636. The
-  cause is diagnosed above and no default was changed to move it.
+  cause is mechanism 2 above.
 - The blunders themselves. All 30 gross returns are still classified ground.
   Height above ground is clamped at zero, so a return below the surface lands in
   the ground band, and the classifier has no low-noise class to put it in. v2
@@ -286,5 +278,4 @@ by-product and not a fix for mechanism 2.
   second-lowest return, so a cell holding two blunders stays low.
 
 No threshold is tuned against the twelve scenes here. The corpus is small,
-synthetic and frozen, and a parameter fitted to it would carry no evidence
-beyond it.
+synthetic and frozen.

@@ -28,6 +28,7 @@ import type { RangeSource } from '../src/io/range/RangeSource';
 import { ArithmeticEncoder, IntegerCompressorEnc } from '../src/io/heavy/arithmeticCoder';
 import {
   readLazChunkTable,
+  MAX_HEAD_BYTES,
   MAX_LAZ_CHUNK_POINTS,
   MAX_LAZ_CHUNK_COMPRESSED_BYTES,
   type LazChunkRange,
@@ -264,5 +265,23 @@ describe('regression — the committed multichunk fixture is unaffected', () => 
     let decoded = 0;
     for await (const batch of source.source.batches()) decoded += batch.count;
     expect(decoded).toBe(source.pointCount);
+  });
+
+  it('opens a file with a long gap before its points from a bounded read', async () => {
+    const bytes = new Uint8Array(loadFixture('multichunk.laz'));
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const points = view.getUint32(96, true);
+    const gap = 6 * 1024 * 1024;
+    view.setBigInt64(points, view.getBigInt64(points, true) + BigInt(gap), true);
+    view.setUint32(96, points + gap, true);
+    const file = new Uint8Array(bytes.length + gap);
+    file.set(bytes.subarray(0, points));
+    file.set(bytes.subarray(points), points + gap);
+    const range = new ArrayBufferRangeSource(file.buffer);
+    let largest = 0;
+    const readRange = range.readRange.bind(range);
+    range.readRange = (offset, length, signal) => { largest = Math.max(largest, length); return readRange(offset, length, signal); };
+    expect((await openChunkedLazSource(range)).pointCount).toBe(120_000);
+    expect(largest).toBeLessThanOrEqual(MAX_HEAD_BYTES);
   });
 });

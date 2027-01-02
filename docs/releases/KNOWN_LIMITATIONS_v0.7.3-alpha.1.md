@@ -93,6 +93,23 @@ the surface is verified, and the height step search has been tested on made
 grids only. A repeated analysis or a terrain replay that matches shows that the
 result repeats, not that it is accurate.
 
+### Interiors and floor plans
+
+Floor plans are experimental, for orientation, and not for construction. The
+settings that fit the walls were chosen on one scanned two-storey building.
+Compared with a model of that building, 91 to 92% of the drawn wall area lay
+within 10 cm of a wall, and 84 to 88% of the wall length was drawn. Of its 42
+doors and windows, 21 were found, and 13 openings were drawn where the model has
+none. Other buildings can give other figures, so the confidence of such a plan
+reads Unrated.
+
+Levels are counted from the heights where points gather. A mezzanine, a dropped
+ceiling or high racks can count as a level, and floors less than 2.2 m apart
+count as one. An interior with no clear ceiling and a second floor-like surface
+gets no level buttons. A walled courtyard within about 0.4 m of the floor can be
+listed as a room. The cases are in
+[usage.md](../usage.md#space-and-object-scans).
+
 ### Coordinates
 
 Positions are 32-bit floats around a local origin, so their step grows on wide
@@ -126,6 +143,16 @@ from true north beside the grid one. A geographic, local or unknown CRS, a Y-up
 scan, a projected CRS with neither a projection definition in OLV nor a WKT
 whose projection OLV reads, a unit in the file that contradicts the EPSG code,
 or a place that cannot be in the UTM zone gets no figure, with the reason.
+
+### Up axis of PLY and OBJ files
+
+A PLY or OBJ with no coordinate system does not state which axis is up, so OLV
+reads it from the points. A wall scanned without ground can be read on its side.
+A tree, a pole or a smooth object without ground, or a room square to the axes
+whose narrow side is less than about 1.6 times its height, can stay unclear, and
+Y is then used. A narrow corridor or a closet square to the axes can be read on
+its side or stay unclear. Check the Up axis row of Layer Health before you measure, and set
+the axis under Coordinate system when it is wrong.
 
 ### Storage history
 
@@ -185,5 +212,5 @@ or passable. See [terrain-flow-pulse.md](../terrain-flow-pulse.md) and
 
 ## Source code
 
-`src/main.ts` is 3,688 lines and `src/render/Viewer.ts` is 5,427, as recorded
+`src/main.ts` is 3,686 lines and `src/render/Viewer.ts` is 5,427, as recorded
 in `docs/validation/monolith-size-baseline.json`.

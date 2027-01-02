@@ -222,6 +222,69 @@ describe('while the index of a large file is built', () => {
   });
 });
 
+describe('the check of a source file with no file opening', () => {
+  useBusyScanDomWithFakeTimers();
+  beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  const CHECK = { text: 'Checking the source file metres.las… 0%', file: '', cancel: 'Cancel', error: false };
+  /** A check of `name` under way; `end` gives its digest. */
+  function checking(t: Toast, name = 'metres.las') {
+    const key = {};
+    rememberCloudFile(key, new File(['abc'], name));
+    let end: (d: { sha256: string; note: null }) => void = () => {};
+    const result = waitForDigest(key, t.zone.task, () => new Promise((r) => { end = r; }));
+    return { result, end: () => { end({ sha256: 'a'.repeat(64), note: null }); return result; } };
+  }
+
+  /** What takes the toast during the check, and the time it holds it. */
+  const others: [string, (t: Toast) => unknown, number][] = [
+    ['a map picture is saved', (t) => picture(t, async () => ({ blob: new Blob(['x']) })), 0],
+    ['another file is opened', (t) => { t.zone.setOpening('Opening b.las…', 'b.las'); setTimeout(() => t.zone.setProgress(null), 500); }, 500],
+  ];
+  it.each(others.flatMap(([what, run, held]) => [100, 5_000].map((at) => [what, at, run, held] as const)))('has its line and its Cancel again when %s %i ms after it began', async (_what, at, run, held) => {
+    const t = toastOf();
+    const check = checking(t);
+    await vi.advanceTimersByTimeAsync(at);
+    await run(t);
+    await vi.advanceTimersByTimeAsync(held + 500);
+    expect(t.seen()).toEqual(CHECK);
+    t.cancel.fire('click');
+    expect((await check.result).note).toBe('not computed: the hash was cancelled');
+    expect(t.seen()).toBeNull();
+  });
+
+  it('lets a message of another task be read before it has its line again, and clears the toast at its end', async () => {
+    const t = toastOf();
+    const check = checking(t);
+    await vi.advanceTimersByTimeAsync(100);
+    t.zone.task.setError('Could not save the view');
+    await vi.advanceTimersByTimeAsync(5_800);
+    expect(t.seen()).toEqual({ text: 'Could not save the view', file: '', cancel: '', error: true });
+    await vi.advanceTimersByTimeAsync(700);
+    expect(t.seen()).toEqual(CHECK);
+    await check.end();
+    expect(t.seen()).toBeNull();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(t.seen()).toBeNull();
+  });
+
+  it('shows one of two checks at a time, and its Cancel stops that one', async () => {
+    const t = toastOf();
+    const first = checking(t);
+    await vi.advanceTimersByTimeAsync(100);
+    const second = checking(t, 'other.las');
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(t.seen()).toEqual(CHECK);
+    t.cancel.fire('click');
+    expect((await first.result).sha256).toBeNull();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(t.seen()).toEqual({ ...CHECK, text: 'Checking the source file other.las… 0%' });
+    expect((await second.end()).sha256).toHaveLength(64);
+    expect(t.seen()).toBeNull();
+  });
+});
+
 describe('while a file is read', () => {
   useBusyScanDomWithFakeTimers();
 
@@ -395,6 +458,9 @@ describe('main.ts', () => {
       'const onError = (message: string): void => dropZone.task.setError(message);',
       'setBusy: (t: string | null) => dropZone.task.setProgress(t)',
       'progress: () => dropZone.task }',
+      'setError: (message) => dropZone.task.setError(message), progress: () => dropZone.task,',
+      'refuse: (m) => dropZone.task.setError(m), progress: () => dropZone.task,',
+      'toast: showLassoToast, progress: () => dropZone.task,',
     ]) expect(main.split(use).length - 1, use).toBe(1);
   });
 });

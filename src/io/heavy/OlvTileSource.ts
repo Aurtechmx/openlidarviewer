@@ -49,7 +49,7 @@ import type { CrsInfo } from '../crs';
 import { withMercatorScale } from '../../geo/mercatorScale';
 import type { OlvClassOrigin } from '../olvDeclaration';
 import { largestInBox, statedFloat32Step, type StatedStep } from '../statedSourceStep';
-import { truncationText } from '../truncation';
+import { truncationText, type Truncation } from '../truncation';
 import type { SourceFloat32Step } from '../../model/PointCloud';
 import type { NodeCounts } from '../../render/streaming/StreamingNodeStore';
 import { StreamingNodeStore } from '../../render/streaming/StreamingNodeStore';
@@ -324,6 +324,12 @@ export class OlvTileSource implements StreamingSource {
     return this._store.manifest.pointCount;
   }
 
+  /** The points the store holds against what the source file declares or holds, as on the file loaded whole; null when it was read whole. */
+  get truncation(): Truncation | null {
+    return this._store.manifest.truncation
+      ?? (this.declaredPointCount > this.sourcePointCount ? { read: this.sourcePointCount, declared: this.declaredPointCount } : null);
+  }
+
   /** What the Scan Report says about the file's header and about missing points, the same as for the file loaded whole. */
   get loadWarnings(): readonly string[] {
     const { loadWarning } = this._store.manifest;
@@ -544,6 +550,8 @@ export class PreviewCloudSource implements StreamingSource {
   /** See {@link OlvTileSourceOptions.intensityNormalised}. */
   readonly intensityNormalised: boolean;
   readonly intensityInSourceField: boolean;
+  /** The file's truncation, as the finished index states it; null when the file is read whole. */
+  readonly truncation: Truncation | null;
 
   private readonly _sample: PreviewSample;
   /** The step the file states about its source's coordinates; its own are scaled integers. */
@@ -557,6 +565,7 @@ export class PreviewCloudSource implements StreamingSource {
     this.id = options.id;
     this.name = options.name;
     this._sample = options.sample;
+    this.truncation = options.sample.truncation ?? null;
     const { origin, localMin: lo, localMax: hi } = options.sample;
     this._crs = options.crs ? withMercatorScale(options.crs, lo[1] + origin[1], hi[1] + origin[1]) : null;
     this.sourceFloat32 = statedFloat32Step(options.statedSteps ?? [], options.crs, largestInBox(lo, hi, origin));

@@ -40,7 +40,7 @@ Once a scan is open, the start screen goes away; the command palette (`Cmd-K` or
 
 ### Plain-text point files
 
-A plain point list gives x, y and z on each line, with colour and intensity where the file has them. A header line can name the columns: `x`, `y` and `z`, `easting` and `northing`, `lon` and `lat`, or a height word such as `elevation`. When the names of x, y and z all state metres (`easting_m`) or all state US survey feet (`x_usft`), the file opens in that unit. An ambiguous header, such as one with mixed units or with a name like `altitude_ft`, which does not say which foot, is refused, and the message names the columns it found. No value is converted, so convert such values to metres and name the columns x, y and z. A file with no column names is read by position from its first three columns, with a load warning. The full rules, including the `classification` and `classification_origin` columns, are in [supported-formats.md](supported-formats.md#plain-text-point-files).
+A plain point list gives x, y and z on each line, with colour and intensity where the file has them. A header line can name the columns: `x`, `y` and `z`, `easting` and `northing`, `lon` and `lat`, or a height word such as `elevation`. When the names of x, y and z all state metres (`easting_m`) or all state US survey feet (`x_usft`), the file opens in that unit. An ambiguous header, such as one with mixed units or with a name like `altitude_ft`, which does not say which foot, is refused, and the message names the columns it found. No value is converted, so convert such values to metres and name the columns x, y and z. A file with no column names is read by position from its first three columns. When it has four or more columns and three or more rows, and its first column counts up from 0 or 1 on every row, that column is read as the point number, and x, y and z come from columns 2 to 4, with a load warning. A load warning also appears when a header was not understood, or a first line of words that could be one. The full rules, including the `classification` and `classification_origin` columns, are in [supported-formats.md](supported-formats.md#plain-text-point-files).
 
 ### Several scans and streams
 
@@ -181,6 +181,13 @@ A lasso volume measures the points inside a shape you drag on the view. With sev
 
 A profile's headline gives the 3D length, the height change and the grade between the picked points. Open the Profile Workbench to step through the returns. If you change the line, press Re-read section before you export. Export returns writes the corridor's returns as a CSV with a JSON receipt, and the profile sheet PDF prints at standard scales. Max grade is taken over one station pair, so one noisy station can set it; the Max grade over 10.00 m or more row is steadier. Profile details and Compare ground methods are in [usage.md](usage.md#profiles).
 
+The workbench also has these tools:
+
+- Select a return and point at another to read the distance between them, in the section and in 3D.
+- Station returns shows which returns gave a station its height.
+- Read from the file (preview) reads every return in the corridor from a streamed COPC scan, in place of the loaded points.
+- Line of sight (experimental) states whether a straight line between the two ends is clear, grazing, blocked or unknown over the terrain grid.
+
 ### The trust badge
 
 A measurement on a fully loaded scan carries a red, yellow or green dot. It grades whether the endpoints landed on real returns and how dense the data around them is. With several scans open, it counts the points of the measurement's own scan and of the scans in one frame with it. A streaming COPC or EPT scan has no resident points to grade against, so its measurements carry no dot. A measurement whose scan is not open carries none either.
@@ -251,6 +258,20 @@ To make a map sheet:
 
 Sheet styles, languages and the raster details are in [usage.md](usage.md#terrain-products). Contour Studio is described in [contour-studio.md](contour-studio.md).
 
+### Check the result
+
+These tools are in the command palette (`Cmd-K` or `Ctrl-K`). All but Compare with checkpoints are previews.
+
+| Tool | What it does |
+|---|---|
+| Inspect terrain | lists the groups of cells that most need a check, with the reason for each, and proposes a profile across a group |
+| Compare with checkpoints | compares the surface with surveyed points from a CSV or LandXML file, and gives the RMSE and the other figures from 20 independent checkpoints up |
+| Open reference terrain | subtracts a GeoTIFF or Esri ASCII Grid that has the same cells, coordinate system and vertical reference |
+| Analyse by boundary | gives the cell counts and heights inside a polygon from a GeoJSON file, on a COPC scan in a WGS 84 UTM zone |
+| Repeat analysis | builds an analysed area again on its COPC scan and lists every value beside the first |
+
+Checkpoint figures describe this terrain at those points and are not a survey accuracy class. Steps and limits are in [usage.md](usage.md#inspect-terrain-preview) and [checkpoints.md](methods/checkpoints.md).
+
 ### Flow Pulse
 
 Flow Pulse traces where water would run on the surface.
@@ -278,6 +299,15 @@ If no route is found, move the start or goal, use Inspect a cell to see what blo
 ### When the scan is not ground
 
 When a scan reads as an interior space or a compact object, the viewer shows a Space scan or Object scan panel instead, with the dimensions, planes and capture quality that suit it, and a report of its own. If the detection is wrong, change Treat scan as (Terrain, Object, Interior or Auto), or press Run terrain contours anyway.
+
+When an interior has more than one level, each level has a button under Storeys / levels.
+
+1. Press a level. The clip box closes on it, and the figures, the space report and the floor plan cover that level only.
+2. Check that the box does not cut through a floor or ceiling, as it can on stairs and split levels.
+3. Press Floor plan preview for the plan (experimental). It needs a level chosen. In a building with straight walls it shows doorways, windows and room areas; an area marked ~ is an estimate.
+4. Press All levels to put back the clip you had before.
+
+A floor plan is for orientation and not for construction. It can miss a door or window, and it can draw a tall wardrobe as a wall. The rules are in [usage.md](usage.md#space-and-object-scans).
 
 ### Compare two scans
 
@@ -310,7 +340,7 @@ If a scan has no classes, the viewer can estimate ground, vegetation and buildin
 
 The result card says the classes are derived, not the producer's and not survey-grade. Its ground support figure, between 0 and 1, is a heuristic score, not accuracy or a probability. Auto-classify does not find wires, poles, water, bridges or noise. It needs points in memory, so it does not run on a streaming scan, and a scan in degrees must be reprojected first.
 
-To correct classes by hand, open Fix by hand, pick a class under Change to, press Draw to reclassify, and draw around the points. Undo and Redo say how many points moved, and your source file is never modified. Clear classes, Restore earlier classes, the class filters and how exports record derived classes are in [usage.md](usage.md#classification).
+To correct classes by hand, open Fix by hand, pick a class under Change to, press Draw to reclassify, and draw around the points. Undo and Redo say how many points moved, and your source file is never modified. On a streamed COPC scan with a Keep inside clip, Open editable copy opens the points in the box as a loaded scan you can edit. Clear classes, Restore earlier classes, the class filters and how exports record derived classes are in [usage.md](usage.md#classification).
 
 ---
 
@@ -362,6 +392,16 @@ Work is matched to scans by content, not file name. If the open file differs fro
 
 Copy view link copies a link to the current view: camera, colour mode, point sizing and the selected annotation. It carries no scan data, so the recipient opens the same scan. With several scans open the link is for the active scan, which the message names: the recipient opens that scan first. The button is off while a streamed scan is shown, because a view link restores only onto a scan opened from a file. A `?copc=` link opens a remote dataset when the page loads; see [usage.md](usage.md#sharing-a-view).
 
+### Review packages
+
+A review package (`.olvreview`) hands your findings to another person in one file.
+
+1. Press Create review package on the Export tab.
+2. Tick the annotations that are findings and the extras you want, such as the scan report, the scan files or a two-scan comparison, then press Create package.
+3. The other person drops the file onto the window. The report and the findings can be read before any scan is open, and each file is checked against its recorded SHA-256.
+
+A package is not encrypted. It holds the scan file names and every measurement in the session. Photos and PDFs added with Attach file on an annotation go into it unchanged, including any GPS position stored in a photo. What it holds is in [usage.md](usage.md#review-packages).
+
 ### Recovery
 
 While recovery is on, your work is kept across a page reload, except work on 3D Tiles, which Save session keeps. The recovery notice names the scans it needs and offers Restore previous work once they are open. It does not bring back class changes or a flight path. Work is saved about a second after you pause and at least every 5 seconds while you work, so the last few seconds before a crash or reload may be missing. Work placed on the preview of a large LAS or LAZ is saved too. If the browser cannot keep the work, a message says why and offers Save session.
@@ -380,6 +420,7 @@ Files you open from your device are read and rendered in your browser and are no
 |---|---|---|
 | A measurement dot is red, or the number is faded | An endpoint is not on real data, or the coordinate system makes the figure unreliable. | Click the dot to see which, then move the endpoint or set the coordinate system. |
 | Lengths do not look like metres, and dots are yellow | The scan has no coordinate system. glTF, GLB and E57 open in metres, as their specifications state. | For a PLY or OBJ phone scan, choose Local coordinates in metres or feet in the Inspector. |
+| A PLY or OBJ scan lies on its side, or its heights look wrong | The file does not state which axis is up, and the points were read wrongly or do not show it. | Open Coordinate system in the right rail and set Up axis to Y up or Z up. |
 | "No value to report" | The figure was withheld. | Read the reason; see *When there is no number*. |
 | A text file's header is refused | The column names are ambiguous, state feet without saying which foot, or mix units. | Name US survey feet `usft` on all three columns, or convert the values to metres and name the columns x, y and z. |
 | Coverage and Confidence are greyed out | No terrain run yet. | Run terrain analysis. |

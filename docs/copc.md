@@ -108,7 +108,7 @@ and the server has to support range requests and CORS:
 
 The Open from URL section on the start screen lists the same two requirements under "Connection requirements". The URL checks are in [streaming.md](streaming.md#remote-url-checks).
 
-## What arrives, and what does not
+## Fields that are read
 
 Each decoded node carries position, intensity and classification, plus return number and count, GPS time and the classification flags byte; RGB and point-source id are used when every resident node carries them. A missing attribute turns off the related feature rather than failing the load. The CRS comes from the file's own WKT and can be overridden as for any format.
 

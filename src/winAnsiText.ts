@@ -178,26 +178,27 @@ interface TextMeasurer {
 
 /**
  * Split one `Key  Value` provenance line into segments that fit `maxW`,
- * breaking ONLY at spaces and keeping each segment's internal spacing (a plain
+ * breaking at spaces and keeping each segment's internal spacing (a plain
  * word-split would collapse the padded key column). Continuation segments
- * render with a hanging indent, so they measure against `maxW - indent`. A
- * single unbreakable run longer than the width draws whole rather than
- * truncating, so provenance never silently loses characters.
+ * render with a hanging indent, so they measure against `maxW - indent`. A run
+ * without spaces that is wider than the line, such as a long file name, breaks
+ * where the line ends, so every segment fits and no character is lost.
  */
 export function wrapStampLine(font: TextMeasurer, s: string, maxW: number, sz: number, indent: number): string[] {
   const out: string[] = [];
   let rest = winAnsiSafe(s);
   let w = maxW;
-  while (font.widthOfTextAtSize(rest, sz) > w) {
+  while (rest.length > 1 && font.widthOfTextAtSize(rest, sz) > w) {
     // The longest space-boundary prefix that fits.
     let cut = -1;
     for (let i = rest.indexOf(' '); i !== -1; i = rest.indexOf(' ', i + 1)) {
       if (font.widthOfTextAtSize(rest.slice(0, i), sz) <= w) cut = i;
       else break;
     }
-    if (cut <= 0) break;
+    const inside = cut <= 0;
+    if (inside) for (cut = 1; font.widthOfTextAtSize(rest.slice(0, cut + 1), sz) <= w;) cut++;
     out.push(rest.slice(0, cut));
-    rest = rest.slice(cut + 1).trimStart();
+    rest = inside ? rest.slice(cut) : rest.slice(cut + 1).trimStart();
     w = maxW - indent;
   }
   out.push(rest);

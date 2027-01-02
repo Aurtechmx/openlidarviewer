@@ -993,7 +993,9 @@ export function invalidateCheckpointReview(): void {
 export const loadAreaSearch = () => import('./ui/areaSearch');
 /** The closed areas of the open scan as longitude and latitude, for the survey search. */
 export const loadDrawnSearchAreas = () => import('./app/drawnSearchAreas');
-/** The flight path overlay and its dialog, reached only from its command. */
+/** Asks for the flight path; it loads the module below when a command or a session needs it. */
+export { createFlightPathRequests } from './app/flightPathRequests';
+/** The flight path overlay and its dialog. */
 export const loadFlightPathWiring = () => import('./app/flightPathWiring');
 
 let flightPathReplacer: (() => void) | null = null;

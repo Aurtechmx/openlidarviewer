@@ -162,6 +162,7 @@ class Page {
       bounds: () => ({ min: [0, 0, 0], max: active.span }),
     };
     const viewer = {
+      clouds: () => [],
       streamingCloud: null,
       measure: { unitSystem: 'metric', getMeasurements: () => this.measurements },
       annotate: { getAnnotations: () => this.annotations },

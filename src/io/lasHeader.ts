@@ -91,6 +91,10 @@ export interface LasHeader {
    */
   evlrOffset?: number;
   evlrCount?: number;
+  /** LAS 1.3 and later: byte offset of the waveform packets, when the header says this file holds them. */
+  waveformOffset?: number;
+  /** Where the point records end when something else follows them; see `boundLasRecords`. */
+  recordsEnd?: number;
   /** The LASF_Spec record 4 (Extra Bytes) payload, when the head holds one. */
   extraBytesRecord?: Uint8Array;
   /** The LASF_Spec record 0 (Classification Lookup) entries, when the head holds one. */
@@ -112,6 +116,8 @@ const OFFSET_VERSION_MINOR = 25;
 const OFFSET_GLOBAL_ENCODING = 6;
 /** Global Encoding bit 0 — GPS Time Type. */
 const GLOBAL_ENCODING_GPS_STANDARD = 0x1;
+/** Global Encoding bit 1: the waveform packets are in this file. */
+const GLOBAL_ENCODING_WAVEFORMS_INSIDE = 0x2;
 /** First version minor whose Global Encoding field carries the GPS Time Type. */
 const FIRST_GLOBAL_ENCODING_MINOR = 2;
 /** Global Encoding bit 3: the return numbers were generated (LAS 1.3 and later). */
@@ -152,6 +158,7 @@ const OFFSET_HEADER_SIZE = 94;
 /** Number of variable-length records — uint32. */
 const OFFSET_NUM_VLR = 100;
 /** LAS 1.4: start of the first EVLR (uint64) and the EVLR count (uint32). */
+const OFFSET_WAVEFORM_PACKETS = 227;
 const OFFSET_FIRST_EVLR = 235;
 const OFFSET_EVLR_COUNT = 243;
 /** Length of the System Identifier and Generating Software char fields. */
@@ -352,6 +359,14 @@ export function parseLasHeaderFields(buffer: ArrayBuffer): LasHeader {
     }
   }
 
+  // LAS 1.3 added the field and ends its header with it.
+  let waveformOffset = 0;
+  if (versionMinor >= 3 && headerSize >= OFFSET_FIRST_EVLR && (globalEncoding & GLOBAL_ENCODING_WAVEFORMS_INSIDE) !== 0
+    && view.byteLength >= OFFSET_FIRST_EVLR) {
+    const raw = view.getBigUint64(OFFSET_WAVEFORM_PACKETS, true);
+    if (raw <= BigInt(Number.MAX_SAFE_INTEGER)) waveformOffset = Number(raw);
+  }
+
   const syntheticReturnNumbers =
     versionMinor >= FIRST_SYNTHETIC_RETURNS_MINOR && (globalEncoding & GLOBAL_ENCODING_SYNTHETIC_RETURNS) !== 0;
 
@@ -363,6 +378,7 @@ export function parseLasHeaderFields(buffer: ArrayBuffer): LasHeader {
     vlrCount: numVlr,
     evlrOffset,
     evlrCount,
+    ...(waveformOffset > 0 ? { waveformOffset } : {}),
     scale,
     offset,
     min,

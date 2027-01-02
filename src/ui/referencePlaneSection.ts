@@ -51,6 +51,10 @@ export function createReferencePlaneSection(deps: ReferencePlaneDeps): Reference
   let saved: WorkplaneSettings | undefined;
   let mount: WorkplaneMount | null = null;
   let loading: Promise<WorkplaneMount> | null = null;
+  /** Raised by each restore and by a scan close, so a restore that waited for the module knows it is out of date. */
+  let turn = 0;
+  /** Image exports that started before the module was there. */
+  const running = new Set<Promise<unknown>>();
 
   const chip = el('button', {
     className: 'olv-chip olv-refplane-toggle',
@@ -76,6 +80,7 @@ export function createReferencePlaneSection(deps: ReferencePlaneDeps): Reference
           mirror(view.settings.enabled);
           saved = view.settings;
         });
+        for (const p of running) void mount.controller.without(() => p).catch(() => undefined);
         return mount;
       })
       .catch((err: unknown) => {
@@ -118,6 +123,7 @@ export function createReferencePlaneSection(deps: ReferencePlaneDeps): Reference
       return;
     }
     mount?.controller.reset();
+    turn++;
     wanted = false;
     mirror(false);
     saved = undefined;
@@ -139,13 +145,22 @@ export function createReferencePlaneSection(deps: ReferencePlaneDeps): Reference
     async restore(settings) {
       touched = true;
       saved = settings;
+      const mine = ++turn;
       try {
-        (await ensure()).controller.restore(settings);
+        const m = await ensure();
+        if (mine === turn) m.controller.restore(settings);
       } catch {
         deps.toast('The reference plane could not load. Try again.');
       }
     },
-    without: (fn) => (mount ? mount.controller.without(fn) : fn()),
+    without: (fn) => {
+      if (mount) return mount.controller.without(fn);
+      const p = fn();
+      running.add(p);
+      const done = (): void => { running.delete(p); };
+      void p.then(done, done);
+      return p;
+    },
     figureNote: () => mount?.controller.figureNote() ?? null,
     dispose() {
       unsubscribe();

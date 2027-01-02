@@ -18,6 +18,7 @@ import { evaluateFullResClassExport } from '../src/export/fullResClassGuard';
 import { pointExportRefusalOf, STREAMED_FROM_DISK_NO_EXPORT, streamedFileHeld } from '../src/ui/ExportPanel';
 import { rememberCloudFile } from '../src/io/sourceFiles';
 import { readStreamFileCrop } from '../src/app/streamCropExport';
+import { lasToLaz } from '../src/convert/lazWrite';
 
 const N = 5000;
 
@@ -170,6 +171,46 @@ describe('streamed LAS export matches the in-memory export', () => {
     rememberCloudFile(whole, new File([ab(las)], 'whole.las'));
     const ok = await readStreamFileCrop({ streamingCloud: whole, clouds: () => [] } as never, null, new AbortController().signal, () => {});
     expect('refusal' in ok).toBe(false);
+  });
+
+  describe('of a file that holds more points than its header declares', () => {
+    /** The LAS 1.4 point count, at byte 247. */
+    const declaring = (u: Uint8Array, count: number): Uint8Array => {
+      const out = u.slice();
+      new DataView(out.buffer).setBigUint64(247, BigInt(count), true);
+      return out;
+    };
+    const streamed = (bytes: Uint8Array, name: string, clip: ClipBox | null = null, said: string[] = []) => {
+      const stream = { kind: 'tiles', name, renderOrigin: [500000, 4000000, 0] };
+      rememberCloudFile(stream, new File([ab(bytes)], name));
+      return readStreamFileCrop({ streamingCloud: stream, clouds: () => [] } as never, clip, new AbortController().signal, (text) => said.push(text));
+    };
+    const step = 'Correct the point count in the header to open them. Nothing was written.';
+
+    it.each([
+      ['a LAS', 'low.las', las, 2000],
+      ['a LAZ with a part of its last chunk past the count', 'low.laz', lasToLaz(las, 2000), 4500],
+      ['a LAZ with whole chunks past the count', 'chunks.laz', lasToLaz(las, 1000), 2000],
+    ] as const)('is refused with both counts, with and without a clip box: %s', async (_what, name, bytes, count) => {
+      const n = (v: number): string => v.toLocaleString('en-US');
+      const why = `The ${name.slice(-3).toUpperCase()} header declares ${n(count)} points, but the file holds 5,000. The last ${n(5000 - count)} were not read. ${step}`;
+      for (const clip of [null, box]) {
+        const said: string[] = [];
+        expect(await streamed(declaring(bytes, count), name, clip, said)).toEqual({ refusal: why });
+        // The header says it, so no point is read for it.
+        expect(said).toEqual([]);
+      }
+    });
+
+    it('goes on as before with other data behind the points, or with a right count', async () => {
+      const other = new Uint8Array(333).map((_, i) => (i * 37) % 251);
+      const followed = new Uint8Array(las.length + other.length);
+      followed.set(las);
+      followed.set(other, las.length);
+      for (const [bytes, name] of [[followed, 'followed.las'], [las, 'whole.las'], [lasToLaz(las, 1000), 'whole.laz']] as const) {
+        expect(await streamed(bytes, name)).toMatchObject({ pointBasis: 'Point basis: full file (5,000 points)' });
+      }
+    });
   });
 
   it('refuses past the ceiling', async () => {

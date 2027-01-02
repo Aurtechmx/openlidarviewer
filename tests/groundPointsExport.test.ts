@@ -123,6 +123,27 @@ describe('selectGroundPoints', () => {
     await expect(selectGroundPoints({ file: cut, spacing: 10 })).rejects.toThrow(/ends after/);
   });
 
+  it('refuses a LAS or LAZ that holds more records than its header declares', async () => {
+    const bytes = new Uint8Array(await lasFile(survey()).arrayBuffer());
+    const low = (u: Uint8Array, name: string, count: number): File => {
+      const out = u.slice();
+      new DataView(out.buffer).setUint32(107, count, true);
+      return new File([out as Uint8Array<ArrayBuffer>], name);
+    };
+    const passes: number[] = [];
+    const select = (file: File): Promise<GroundSelection> => selectGroundPoints({ file, spacing: 10, onProgress: (pass) => passes.push(pass) });
+    const step = 'Correct the point count in the header to open them. Nothing was written.';
+    await expect(select(low(bytes, 'low.las', 3000))).rejects.toThrow(
+      new GroundSelectionRefusal(`The LAS header declares 3,000 points, but the file holds 4,003. The last 1,003 were not read. ${step}`));
+    await expect(select(low(lasToLaz(bytes, 1000), 'low.laz', 3000))).rejects.toThrow(
+      new GroundSelectionRefusal(`The LAZ header declares 3,000 points, but the file holds at least 4,000. The points past the declared count were not read. ${step}`));
+    expect(passes).toEqual([]);
+    // Bytes of another kind behind the points are not records.
+    const followed = new File([bytes as Uint8Array<ArrayBuffer>, new Uint8Array(333).map((_, i) => (i * 37) % 251)], 'followed.las');
+    expect((await select(followed)).counts.records).toBe(4003);
+    expect((await select(new File([lasToLaz(bytes, 1000) as Uint8Array<ArrayBuffer>], 'whole.laz'))).counts.records).toBe(4003);
+  });
+
   it('refuses geographic coordinates', async () => {
     const pts = survey().map((p) => ({ ...p, x: -110 + (p.x - 500000) * 1e-5, y: 40 + (p.y - 4100000) * 1e-5 }));
     await expect(selectGroundPoints({ file: lasFile(pts, { epsg: 4326, geographic: true }), spacing: 10 })).rejects.toThrow(/geographic/);

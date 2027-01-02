@@ -29,8 +29,11 @@ import { footForScale, INTERNATIONAL_FOOT, type FootUnit, type SpaceMetrics } fr
 import type { ObjectMetrics } from '../../terrain/objectMetrics';
 import { buildSpaceReportContent, spaceReportWords, type ReportWords } from '../../terrain/space/spaceReportLayout';
 import type { Truncation } from '../../io/truncation';
+import type { AnalysedClip } from '../../terrain/export/analysedBasis';
+import { planIsLowestLevel, type NamedTruncation } from '../../terrain/space/scanBasis';
 import { languageInfo } from '../../i18n/languages';
-import type { ExportLocale } from '../../i18n/exportLocale';
+import { ENGLISH, type ExportLocale } from '../../i18n/exportLocale';
+import { planReasons, planWords } from '../../terrain/space/floorplan/planWords';
 import type { FloorPlanModel } from '../../terrain/space/floorplan/extractFloorPlan';
 import type { PlanUnitSystem } from '../../terrain/space/floorplan/floorPlanSvg';
 import {
@@ -53,6 +56,8 @@ export interface SpaceReportPdfInput {
   readonly unitToMetres?: number;
   /** Interior-only: the extracted wall-plan model to embed on the page. */
   readonly floorPlan?: FloorPlanModel | null;
+  /** The scan holds several levels and none was chosen, so no plan is drawn and the page says why. */
+  readonly planNeedsLevel?: boolean;
   /**
    * Display unit system for the embedded plan's dimensions (mirrors the
    * measurement panel / the SVG sheet): metric prints metres first, imperial
@@ -63,6 +68,10 @@ export interface SpaceReportPdfInput {
   readonly coverageNote?: string | null;
   /** The points read and declared of a truncated source file; written in the report's language. */
   readonly truncation?: Truncation | null;
+  /** The same for each truncated source file when the figures combine several scans. */
+  readonly truncations?: readonly NamedTruncation[] | null;
+  /** The clip box the figures were measured under; see {@link SpaceReportInput.clip}. */
+  readonly clip?: AnalysedClip | null;
   /** The language and number style to write the report in; English when absent. */
   readonly locale?: ExportLocale;
 }
@@ -146,8 +155,10 @@ async function buildSpaceReportPdfStyled(
   /** Lowest baseline the body may use: clear of the footer rule above the stamp. */
   const STAMP_TOP = fy0 + (kit ? 44 : 24);
   // Light and Dark let the body use the page and move the stamp to the next
-  // page when they would meet; Classic keeps the stamp's room on every page.
-  const BODY_FLOOR = kit ? M + 12 : STAMP_TOP;
+  // page when they would meet. Classic keeps the stamp's room on every page,
+  // unless that leaves less than the plan, the tallest block, needs.
+  const stampApart = kit !== null || PH - M - STAMP_TOP < 200;
+  const BODY_FLOOR = stampApart ? M + 12 : STAMP_TOP;
 
   let y = PH - M;
 
@@ -173,8 +184,15 @@ async function buildSpaceReportPdfStyled(
   };
 
   // ── Title + subtitle ──
-  text(content.title, M, y - 16, 18, bold);
-  y -= 22;
+  // A name wider than the page goes on the next line; the end of it says what was measured.
+  const titleW = PW - 2 * M;
+  const titleLines = bold.widthOfTextAtSize(safe(content.title), 18) > titleW
+    ? wrapReportField(content.title, bold, 18, titleW, false) : [content.title];
+  for (const line of titleLines) {
+    room(64); // this line, the subtitle and the rule
+    text(line, M, y - 16, 18, bold);
+    y -= 22;
+  }
   text(content.subtitle, M, y - 12, 11, font, DIM);
   y -= 24;
   page.drawLine({ start: { x: M, y }, end: { x: PW - M, y }, thickness: 1, color: FRAME });
@@ -229,8 +247,26 @@ async function buildSpaceReportPdfStyled(
     const planTop = y;
     const planBox = { x: M, y: planTop - 180, w: PW - 2 * M, h: 176 };
     const foot = input.space?.linearUnit ? footForScale(input.space.linearUnit) : INTERNATIONAL_FOOT;
-    drawFloorPlan(page, planBox, input.floorPlan, font, bold, input.unitSystem ?? 'metric', words, foot);
+    const unsure = drawFloorPlan(page, planBox, input.floorPlan, font, bold, input.unitSystem ?? 'metric', words, foot);
     y = planBox.y - (kit ? 24 : 12);
+    if (unsure) {
+      flow(words.t('planUnsureRooms'), M, PW - 2 * M, 8, font, DIM);
+      y -= 5;
+    }
+    if (planIsLowestLevel(input.floorPlan, input.space)) {
+      flow(words.t('planLowestLevel'), M, PW - 2 * M, 8, font, DIM);
+      y -= 5;
+    }
+  } else if (input.planNeedsLevel || input.floorPlan) {
+    y -= 4;
+    room(40);
+    text(words.t('planTitle'), M, y, 11, bold, INK);
+    y -= 14;
+    const why = input.floorPlan
+      ? words.t('planNotDrawn', { reason: planReasons(input.floorPlan, planWords(input.locale ?? ENGLISH))[0] ?? '' })
+      : words.t('planNeedsLevel');
+    flow(why, M, PW - 2 * M, 8.5, font, DIM);
+    y -= 8;
   }
 
   // ── Caveats ──
@@ -251,16 +287,26 @@ async function buildSpaceReportPdfStyled(
   // M + 74 ran the stamp's tail into the bold note once the Evidence line
   // joined it), and long lines wrap with a hanging indent instead of leaving
   // the sheet. The bold note keeps its bottom-margin slot (last line at
-  // M - 4), wrapping upward from there.
-  if (kit && y < STAMP_TOP) {
+  // M - 4), wrapping upward from there. A block longer than the page goes on
+  // to the next one, clear of the note's slot on each.
+  const head = (title: string | null): void => {
+    if (title) text(title, M, fy0 + 20, 11, bold, INK);
+    page.drawLine({ start: { x: M, y: fy0 + 12 }, end: { x: PW - M, y: fy0 + 12 }, thickness: kit ? 0.5 : 0.75, color: FRAME });
+  };
+  const stampPage = (): void => {
     page = doc.addPage([PW, PH]);
     fy0 = PH - M - 20;
-  }
-  if (kit) text(words.t('provenanceTitle'), M, fy0 + 20, 11, bold, INK);
-  page.drawLine({ start: { x: M, y: fy0 + 12 }, end: { x: PW - M, y: fy0 + 12 }, thickness: kit ? 0.5 : 0.75, color: FRAME });
+  };
+  const nextStampPage = (): void => {
+    stampPage();
+    head(`${words.t('provenanceTitle')}${words.t('continued')}`);
+  };
+  if (stampApart && y < STAMP_TOP) stampPage();
+  head(kit ? words.t('provenanceTitle') : null);
   let fy = fy0;
-  if (kit) drawProvenanceRows(page, rows, M, fy - 2, kit);
+  if (kit) drawProvenanceRows({ page, y: fy - 2 }, rows, M, kit, noteTop + 20, () => { nextStampPage(); return { page, y: fy0 - 2 }; });
   else for (const s of stamp) {
+    if (fy < noteTop + 16) { nextStampPage(); fy = fy0; }
     text(s.seg, s.x, fy, 7.5, font, DIM);
     fy -= 10;
   }
@@ -280,7 +326,7 @@ async function buildSpaceReportPdfStyled(
 
 type Color = ReturnType<typeof rgb>;
 
-/** Draw the extracted wall plan (floor fill + wall poché + dims) in a box. */
+/** Draw the extracted wall plan (floor fill + wall poché + dims) in a box. True when a label it prints carries `~`. */
 function drawFloorPlan(
   page: PDFPage,
   box: { x: number; y: number; w: number; h: number },
@@ -290,7 +336,7 @@ function drawFloorPlan(
   unitSystem: PlanUnitSystem,
   words: ReportWords,
   foot: FootUnit,
-): void {
+): boolean {
   const PH = 792;
   // The scan's own foot: "US ft" and "US ft²" on a scan in US survey feet.
   const sqft = foot === INTERNATIONAL_FOOT ? words.t('sqFt') : `${foot.label}²`;
@@ -370,12 +416,14 @@ function drawFloorPlan(
   // Room labels: "Room N 12.3 m2" at each segmented room's label anchor
   // (roomDetect.ts pole of inaccessibility — inside the room by
   // construction). Centred by the Helvetica width metric pdf-lib exposes.
+  let unsure = false;
   if (plan.rooms.length > 0) {
     plan.rooms.forEach((room, i) => {
+      const prefix = room.uncertainDivider ? '~' : '';
       const txt = safe(
         unitSystem === 'imperial'
-          ? words.t('roomImperial', { i: i + 1, area: Math.round(room.areaM2 * foot.perMetre * foot.perMetre), sqft })
-          : words.t('roomMetric', { i: i + 1, area: words.fx(room.areaM2, 1) }),
+          ? words.t('roomImperial', { i: i + 1, area: prefix + Math.round(room.areaM2 * foot.perMetre * foot.perMetre), sqft })
+          : words.t('roomMetric', { i: i + 1, area: prefix + words.fx(room.areaM2, 1) }),
       );
       const sz = 6.5;
       const w = bold.widthOfTextAtSize(txt, sz);
@@ -388,6 +436,7 @@ function drawFloorPlan(
         if (yy > rMaxY) rMaxY = yy;
       }
       if ((rMaxX - rMinX) * scale < w + 4 || (rMaxY - rMinY) * scale < 10) return;
+      if (room.uncertainDivider) unsure = true;
       page.drawText(txt, {
         x: pageX(room.label[0]) - w / 2,
         y: pageY(room.label[1]) - sz / 2,
@@ -431,6 +480,7 @@ function drawFloorPlan(
     font: bold,
     color: WARN,
   });
+  return unsure;
 }
 
 export type { SpaceReportContent } from '../../terrain/space/spaceReportLayout';

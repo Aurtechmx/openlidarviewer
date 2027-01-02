@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { PDFDict, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
 import AxeBuilder from '@axe-core/playwright';
 import { pdfText } from './pdfText';
-import { dropDenseGridUtmLas, openAnalysePanel, placeProfile } from './helpers';
+import { dropDenseGridPly, dropDenseGridUtmLas, openAnalysePanel, placeProfile } from './helpers';
 
 /**
  * The profile sheet in the session's sheet style (Light by default): sheet one
@@ -99,7 +99,11 @@ test('a styled profile sheet on a scan opened fresh draws the returns', async ({
 
 test('a profile with no ground in its corridor exports without returns', async ({ page }) => {
   test.setTimeout(120_000);
-  await placeProfile(page);
+  // Read Y up, the grid stands on edge: the corridor holds points and no ground.
+  await placeProfile(page, async (p) => {
+    await dropDenseGridPly(p);
+    await p.getByRole('button', { name: 'Use Y up' }).click({ timeout: 20_000 });
+  });
   const res = await pdfResources(await exportProfilePdf(page));
   expect(res.pages).toBeGreaterThan(1);
   expect(res.images).toBe(0);

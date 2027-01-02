@@ -57,7 +57,7 @@
     "src/main.ts": {
       "runtime": 94,
       "typeOnly": 27,
-      "dynamic": 5,
+      "dynamic": 6,
       "modules": [
         "@fontsource/jetbrains-mono/latin-400.css",
         "@fontsource/jetbrains-mono/latin-500.css",
@@ -278,7 +278,7 @@
     },
     "src/ui/Inspector.ts": {
       "runtime": 20,
-      "typeOnly": 13,
+      "typeOnly": 14,
       "dynamic": 0,
       "modules": [
         "src/app/comparePair.ts",
@@ -480,7 +480,7 @@
     "components": []
   },
   "context": {
-    "filesScanned": 1723,
+    "filesScanned": 1733,
     "inlineTypeOnlyImports": 4,
     "note": "inlineTypeOnlyImports counts declarations whose named bindings are all inline `type` specifiers. Under verbatimModuleSyntax the declaration survives as `import {} from \"x\"`, a module load with no binding, so it is counted as a runtime edge above.",
     "topFanIn": [
@@ -490,11 +490,11 @@
       },
       {
         "file": "src/io/loadErrors.ts",
-        "importers": 71
+        "importers": 72
       },
       {
         "file": "src/lazyChunks.ts",
-        "importers": 60
+        "importers": 61
       },
       {
         "file": "src/units/units.ts",
@@ -514,7 +514,7 @@
       },
       {
         "file": "src/export/safeText.ts",
-        "importers": 37
+        "importers": 40
       },
       {
         "file": "src/io/crs.ts",
@@ -523,6 +523,14 @@
       {
         "file": "src/ui/Modal.ts",
         "importers": 36
+      },
+      {
+        "file": "src/io/truncation.ts",
+        "importers": 33
+      },
+      {
+        "file": "src/io/sourceFiles.ts",
+        "importers": 32
       },
       {
         "file": "src/geo/height.ts",
@@ -535,14 +543,6 @@
       {
         "file": "src/model/pointFrames.ts",
         "importers": 30
-      },
-      {
-        "file": "src/io/sourceFiles.ts",
-        "importers": 29
-      },
-      {
-        "file": "src/io/truncation.ts",
-        "importers": 29
       }
     ],
     "topFanInNote": "The most-imported files by distinct static importers, runtime edges only. Recorded so a review can see what the tree leans on; not enforced, because a widely imported pure module is a healthy hub and a widely imported stateful one is a defect, and this scan cannot tell them apart."

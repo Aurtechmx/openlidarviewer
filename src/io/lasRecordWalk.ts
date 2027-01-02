@@ -11,9 +11,10 @@
  *
  * Runs on the calling thread; the caller yields between parts.
  */
+import { boundLasRecords, lasRecordsToRead, recordsPastCount, type RecordsPastCount } from './lasRecordsPastCount';
 import { parseLasHeader, assertReadableLaszipVlr, type LasHeader } from './lasHeader';
 import { attachEvlrCrs, getLazPerf, readLasHead } from './loadLas';
-import { findLaszipVlr, readLazChunkTable } from './heavy/lazChunkTable';
+import { findLaszipVlr, lazRecordsPastCount, readLazChunkTable } from './heavy/lazChunkTable';
 import { CHUNK_DECODE_FORMATS } from './heavy/decodeLazChunked';
 import { decompressChunk } from './copc/copcChunkDecompress';
 import { LocalFileRangeSource } from './range/LocalFileRangeSource';
@@ -45,6 +46,8 @@ export interface LasWalkResult {
   readonly declared: number;
   /** Records read. Equal to `declared` when the file was read in full. */
   readonly read: number;
+  /** Set when the file holds more records than its header declares; none is read then. */
+  readonly past?: RecordsPastCount;
 }
 
 /** Open the header of a local LAS or LAZ file, with its CRS records attached. */
@@ -62,7 +65,8 @@ export async function readLasFileHeader(file: File): Promise<{ header: LasHeader
 /**
  * Walk every record of `file`. Throws a LoadError for a LAZ file whose chunk
  * table this reader cannot use. A truncated uncompressed file is walked as far
- * as it goes and reported through `read`.
+ * as it goes and reported through `read`. A file that holds more records than
+ * its header declares is not walked and is reported through `past`.
  */
 export async function walkLasRecords(
   file: File,
@@ -75,8 +79,11 @@ export async function walkLasRecords(
   let read = 0;
 
   if (!compressed) {
-    const available = Math.max(0, Math.floor((file.size - header.offsetToPointData) / len));
-    const total = Math.min(declared, available);
+    const range = async (offset: number, length: number): Promise<ArrayBuffer> => file.slice(offset, offset + length).arrayBuffer();
+    await boundLasRecords(header, file.size, range);
+    const past = await recordsPastCount(header, file.size, range);
+    if (past) return { header, compressed, declared, read, past };
+    const total = lasRecordsToRead(header, file.size);
     const per = Math.max(1, Math.floor((opts.partBytes ?? LAS_WALK_PART_BYTES) / len));
     for (let first = 0; first < total; first += per) {
       opts.signal?.throwIfAborted();
@@ -92,6 +99,8 @@ export async function walkLasRecords(
   }
 
   const source = new LocalFileRangeSource(file);
+  const past = await lazRecordsPastCount(header, await readLasHead(file, file.name), source, opts.signal);
+  if (past) return { header, compressed, declared, read, past };
   const table = await readLazChunkTable(source, opts.signal, header.offsetToPointData, true);
   if (!table.supported || !CHUNK_DECODE_FORMATS.has(header.pointFormat)) {
     throw new LoadError('unsupported-format', `${file.name} has no chunk table or point format this reader can use, so it cannot be read record by record.`);

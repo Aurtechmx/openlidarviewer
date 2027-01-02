@@ -55,7 +55,7 @@ import { isGeographicEpsg } from '../convert/epsg';
 import { mostlyDegrees } from '../io/possibleDegrees';
 import { declaredLocalFrameName } from '../export/lonLatMapper';
 import { runGroundIsProducer } from '../terrain/ground/terrainExecution';
-import { analysedBasisOf, readScansOf, withUpAxis, areaBasisLine, clipBasisText, areaIncompleteText, WITHHELD_RECOVERY_STATUS, type AnalysedArea, type AnalysedBasis } from '../terrain/export/analysedBasis';
+import { analysedBasisOf, fileTotalOf, readScansOf, withUpAxis, areaBasisLine, clipBasisText, areaIncompleteText, WITHHELD_RECOVERY_STATUS, type AnalysedArea, type AnalysedBasis } from '../terrain/export/analysedBasis';
 import type {
   AnalyseContoursResult,
   TerrainCore,
@@ -1546,17 +1546,22 @@ export function createTerrainAnalysisRunner(
         // The up axis the gather settled, and on what, rides on the basis so every export states it.
         analysedBasis: ((b) => (b ? withUpAxis(b, gathered.sourceUpAxis, gathered.upAxisBasis) : b))(areaRun ? areaBasisOf(areaRun, viewer.streamingCloud?.sourcePointCount ?? null) : facts
           ? ((c, ids, streamed) => {
+            const streamCut = truncationOf({ metadata: { truncation: viewer.streamingCloud?.truncation ?? undefined } });
+            const streamTotal = streamCut ? fileTotalOf({ declaredPointCount: streamCut.declared, metadata: { truncation: streamCut } }) : undefined;
             // Every scan the run read, so a multi-scan run is set against their combined total,
             // and a run that read one scan other than the active one against that scan's.
             const scans = readScansOf(ids.map((id) => readLayers.get(id) ?? viewer.getCloud(id)),
-              streamed ? { declaredPointCount: viewer.streamingCloud?.sourcePointCount ?? null } : null,
+              streamed ? { declaredPointCount: streamTotal === undefined ? viewer.streamingCloud?.sourcePointCount ?? null : streamTotal } : null,
               !gathered.sourceEpochs || (c ? ids.includes(getActiveId() ?? '') : streamed));
             // The source interpretation of the scan read: the active scan's, else the one other
             // scan's, else none for several scans or a stream.
             const level = !scans || scans.activeRead ? (c ? c.metadata?.interpretationLevel ?? null : undefined)
               : ids.length === 1 && !streamed ? (readLayers.get(ids[0]) ?? viewer.getCloud(ids[0]))?.metadata?.interpretationLevel ?? null : null;
             // A truncated active scan read alone: its points read, so a run on all of them is told from one on a sample.
-            return analysedBasisOf(facts, pos.length / 3, c?.declaredPointCount, level, gathered.totalPoints, gathered.withheldExcludedCount, gathered.clip, scans, c ? truncationOf(c)?.read : undefined);
+            const cut = c ? truncationOf(c) : streamCut;
+            // A truncated stream read alone with every point on screen states the truncated file, as a loaded one does.
+            const basisFacts = !c && !scans && cut && gathered.totalPoints >= cut.read ? { ...facts, coverage: 'partial' as const } : facts;
+            return analysedBasisOf(basisFacts, pos.length / 3, c ? fileTotalOf(c) : streamTotal, level, gathered.totalPoints, gathered.withheldExcludedCount, gathered.clip, scans, cut?.read);
           })(viewer.getCloud(getActiveId() ?? ''), Object.keys(gathered.sourceEpochs ?? {}), !!analysisInputsOf(pos)?.streamed)
           : undefined),
         // The token is minted on the facts this frame was built from and

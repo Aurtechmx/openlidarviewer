@@ -50,7 +50,7 @@ describe('a frame change over a derived classification', () => {
     const noteStale = vi.fn();
     noteDerivedClassesFrameChanged({ invalidate: () => ['f'], clearTerrainCache: () => {}, noteStale, filled: (id) => id === 'f' });
     expect(noteStale).toHaveBeenCalledWith(CLASS_FRAME_STALE_FILLED_NOTICE, ['f']);
-    expect(CLASS_FRAME_STALE_FILLED_NOTICE).toMatch(/Coordinate system changed/);
+    expect(CLASS_FRAME_STALE_FILLED_NOTICE).toMatch(/Coordinate system or up axis changed/);
     expect(CLASS_FRAME_STALE_FILLED_NOTICE).toMatch(/leaves out every class on a filled scan, the file's own included/);
     expect(CLASS_FRAME_STALE_FILLED_NOTICE).toMatch(/Where the Classes page offers Restore earlier classes, press it, then Fill unclassified points\./);
     expect(CLASS_FRAME_STALE_FILLED_NOTICE).not.toMatch(/check them on the Classes page|before analysing again|Auto-classify/);
@@ -107,7 +107,7 @@ describe('a frame change over a derived classification', () => {
   it('says the classes were not edited, because they were not', () => {
     // The edit notice would be a false statement here: the bytes did not
     // change, their basis did.
-    expect(CLASS_FRAME_STALE_NOTICE).toMatch(/Coordinate system changed/i);
+    expect(CLASS_FRAME_STALE_NOTICE).toMatch(/Coordinate system or up axis changed/i);
     expect(CLASS_FRAME_STALE_NOTICE).not.toMatch(/Classification edited/i);
     expect(CLASS_FRAME_STALE_NOTICE).toMatch(/re-run Classify/i);
   });

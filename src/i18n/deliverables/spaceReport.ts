@@ -15,6 +15,7 @@
  */
 import type { ExportLanguage } from '../languages';
 import { NOT_SURVEY_GRADE_NOTE } from '../../terrain/export/exportNotes';
+import { SCAN_BASIS_TEXT } from './scanBasis';
 import {
   ANGULAR_COVERAGE_HINT,
   ANGULAR_COVERAGE_LABEL,
@@ -40,6 +41,7 @@ const EN = {
   ceilingHeight: 'Ceiling height',
   enclosedVolume: 'Enclosed volume',
   storeys: 'Storeys / levels',
+  storeysUnsure: 'Not determined: a second floor-like surface lies about {h} above the lowest one',
   floor: 'Floor',
   ceiling: 'Ceiling',
   walls: 'Walls',
@@ -88,7 +90,7 @@ const EN = {
   kMetricVersion: 'Metric version',
   kGenerated: 'Generated',
   kSource: 'Source',
-  sourceCombined: '{name}, combined with {others}',
+  sourceCombined: SCAN_BASIS_TEXT.sourceCombined[0],
   kScanType: 'Scan type',
   kUnits: 'Units',
   kPoints: 'Points',
@@ -97,8 +99,9 @@ const EN = {
   kEvidence: 'Evidence',
   kLanguage: 'Language',
   pointsLine: '{measured} measured / {loaded} loaded in viewer',
-  coverageLine: '{coverage}. Figures are from the points read.',
-  truncated: 'Truncated: {read} of {declared} points read',
+  coverageLine: SCAN_BASIS_TEXT.coverageLine[0],
+  truncated: SCAN_BASIS_TEXT.truncated[0],
+  truncatedHeader: SCAN_BASIS_TEXT.truncatedHeader[0],
 
   notSurveyGrade: NOT_SURVEY_GRADE_NOTE,
   evidence:
@@ -109,8 +112,7 @@ const EN = {
     'validated deliverable.',
 
   noteStream: 'Based on the points loaded in the viewer.',
-  noteStreamPartial:
-    'Preliminary: only the streamed-in part of the scan has been measured so far; dimensions, areas and volumes will change as more loads. Let the full cloud stream in, then re-run.',
+  noteStreamPartial: SCAN_BASIS_TEXT.noteStreamPartial[0],
   noteUnitUnverified:
     'Coordinate units are unverified, so dimensions, areas, volumes and densities are reported in the source file\'s own units, not in metres. Confirm the source CRS to state them in metres.',
   noteGridInterior:
@@ -143,6 +145,7 @@ const EN = {
   noteCloseSurface: 'Another broad surface lies a short way above the lowest one, as with a ground floor above outside ground, or a split level. Heights start at the lowest surface. To measure from the higher one, put a clip box around the part above it.',
   noteCeilingApproximate: 'Ceilings are often sparsely captured: ceiling height and enclosed volume are approximate.',
   noteCeilingMissing: 'No clear ceiling captured yet: height and volume are unavailable until the top surface is scanned.',
+  noteLevelsUnsure: 'A second floor-like surface lies above the lowest one and no clear ceiling was found, so the number of levels was not determined. To measure one level, put a clip box around it.',
   noteWallsEstimate: 'Wall and plane figures are pragmatic estimates, not a certified survey.',
   noteOpenObject: 'Open object: enclosed volume is a bounding-box envelope, not a solid measurement.',
   noteAngularSubset: ANGULAR_SUBSET_CAVEAT,
@@ -162,6 +165,12 @@ const EN = {
     'Experimental preview: walls traced from the scan, not a measured floor plan; requires visual validation.',
   planCaptionLines:
     'Floor plan preview: walls fitted as straight lines. Experimental, not for construction.',
+  planUnsureRooms:
+    'A room marked ~ shares a wall with another scanned space, and only one side of that wall was scanned. Its area is an estimate.',
+  planNeedsLevel:
+    'Not drawn: the scan has more than one level. Choose a level, or clip the scan to one storey, for a report with its plan.',
+  planNotDrawn: 'Not drawn: {reason}',
+  planLowestLevel: SCAN_BASIS_TEXT.planLowestLevel[0],
 } as const;
 
 export type SpaceReportKey = keyof typeof EN;
@@ -183,6 +192,7 @@ const ES: Catalog = {
   ceilingHeight: 'Altura de piso a techo',
   enclosedVolume: 'Volumen encerrado',
   storeys: 'Niveles',
+  storeysUnsure: 'Sin determinar: hay una segunda superficie parecida a un piso a unos {h} sobre la más baja',
   floor: 'Piso',
   ceiling: 'Techo',
   walls: 'Muros',
@@ -239,7 +249,7 @@ const ES: Catalog = {
   kMetricVersion: 'Versión de métricas',
   kGenerated: 'Generado',
   kSource: 'Origen',
-  sourceCombined: '{name}, combinado con {others}',
+  sourceCombined: SCAN_BASIS_TEXT.sourceCombined[1],
   kScanType: 'Tipo de escaneo',
   kUnits: 'Unidades',
   kPoints: 'Puntos',
@@ -248,8 +258,9 @@ const ES: Catalog = {
   kEvidence: 'Evidencia',
   kLanguage: 'Idioma',
   pointsLine: '{measured} medidos / {loaded} cargados en el visor',
-  coverageLine: '{coverage}. Las cifras provienen de los puntos leídos.',
-  truncated: 'Truncado: {read} de {declared} puntos leídos',
+  coverageLine: SCAN_BASIS_TEXT.coverageLine[1],
+  truncated: SCAN_BASIS_TEXT.truncated[1],
+  truncatedHeader: SCAN_BASIS_TEXT.truncatedHeader[1],
 
   notSurveyGrade: 'Aptitud: no tiene calidad topográfica salvo que se valide contra puntos de control en campo.',
   evidence:
@@ -260,9 +271,7 @@ const ES: Catalog = {
     + 'entregable validado.',
 
   noteStream: 'Basado en los puntos cargados en el visor.',
-  noteStreamPartial:
-    'Preliminar: hasta ahora solo se ha medido la parte del escaneo ya transmitida; las dimensiones, '
-    + 'áreas y volúmenes cambiarán al cargar más. Deje que se transmita la nube completa y vuelva a calcular.',
+  noteStreamPartial: SCAN_BASIS_TEXT.noteStreamPartial[1],
   noteUnitUnverified:
     'Las unidades de las coordenadas no están verificadas, así que dimensiones, áreas, volúmenes y '
     + 'densidades se dan en las unidades propias del archivo, no en metros. Confirme el SRC '
@@ -295,6 +304,7 @@ const ES: Catalog = {
   noteCloseSurface: 'Hay otra superficie amplia poco más arriba de la más baja, como una planta baja sobre el terreno exterior o un desnivel. Las alturas empiezan en la superficie más baja. Para medir desde la superior, coloca una caja de recorte alrededor de la parte que está sobre ella.',
   noteCeilingApproximate: 'Los techos suelen capturarse con pocos puntos: la altura de piso a techo y el volumen encerrado son aproximados.',
   noteCeilingMissing: 'Aún no se ha capturado un techo bien definido: la altura y el volumen no estarán disponibles hasta escanear la superficie superior.',
+  noteLevelsUnsure: 'Hay una segunda superficie parecida a un piso sobre la más baja y no se encontró un techo bien definido, así que no se determinó el número de niveles. Para medir un nivel, coloca una caja de recorte alrededor de él.',
   noteWallsEstimate: 'Las cifras de muros y superficies planas son estimaciones prácticas, no un levantamiento certificado.',
   noteOpenObject: 'Objeto abierto: el volumen encerrado es una envolvente de caja, no una medición de un sólido.',
   noteAngularSubset:
@@ -316,6 +326,12 @@ const ES: Catalog = {
     'Vista previa experimental: muros trazados a partir del escaneo, no un plano medido; requiere validación visual.',
   planCaptionLines:
     'Vista previa del plano: muros ajustados como líneas rectas. Experimental, no apta para construcción.',
+  planUnsureRooms:
+    'Un cuarto con ~ comparte un muro con otro espacio escaneado, y solo se escaneó un lado de ese muro. Su área es una estimación.',
+  planNeedsLevel:
+    'No se dibuja: el escaneo tiene más de un nivel. Elija un nivel, o recorte el escaneo a un piso, para un reporte con su plano.',
+  planNotDrawn: 'No se dibuja: {reason}',
+  planLowestLevel: SCAN_BASIS_TEXT.planLowestLevel[1],
 };
 
 const PT: Catalog = {
@@ -334,6 +350,7 @@ const PT: Catalog = {
   ceilingHeight: 'Pé-direito',
   enclosedVolume: 'Volume fechado',
   storeys: 'Pavimentos / níveis',
+  storeysUnsure: 'Não determinado: há uma segunda superfície semelhante a um piso cerca de {h} acima da mais baixa',
   floor: 'Piso',
   ceiling: 'Teto',
   walls: 'Paredes',
@@ -390,7 +407,7 @@ const PT: Catalog = {
   kMetricVersion: 'Versão das métricas',
   kGenerated: 'Gerado em',
   kSource: 'Origem',
-  sourceCombined: '{name}, combinado com {others}',
+  sourceCombined: SCAN_BASIS_TEXT.sourceCombined[2],
   kScanType: 'Tipo de varredura',
   kUnits: 'Unidades',
   kPoints: 'Pontos',
@@ -399,8 +416,9 @@ const PT: Catalog = {
   kEvidence: 'Evidência',
   kLanguage: 'Idioma',
   pointsLine: '{measured} medidos / {loaded} carregados no visualizador',
-  coverageLine: '{coverage}. Os valores vêm dos pontos lidos.',
-  truncated: 'Truncado: {read} de {declared} pontos lidos',
+  coverageLine: SCAN_BASIS_TEXT.coverageLine[2],
+  truncated: SCAN_BASIS_TEXT.truncated[2],
+  truncatedHeader: SCAN_BASIS_TEXT.truncatedHeader[2],
 
   notSurveyGrade: 'Adequação: sem qualidade de levantamento topográfico, salvo validação com pontos de controle em campo.',
   evidence:
@@ -410,9 +428,7 @@ const PT: Catalog = {
     + 'validação em campo. Não apresente este documento como um entregável validado.',
 
   noteStream: 'Com base nos pontos carregados no visualizador.',
-  noteStreamPartial:
-    'Preliminar: até agora só foi medida a parte da varredura já transmitida; dimensões, áreas e '
-    + 'volumes vão mudar à medida que mais dados carregarem. Deixe a nuvem completa ser transmitida e calcule de novo.',
+  noteStreamPartial: SCAN_BASIS_TEXT.noteStreamPartial[2],
   noteUnitUnverified:
     'As unidades das coordenadas não foram verificadas, então dimensões, áreas, volumes e densidades '
     + 'são dados nas unidades do próprio arquivo, não em metros. Confirme o SRC de '
@@ -445,6 +461,7 @@ const PT: Catalog = {
   noteCloseSurface: 'Há outra superfície ampla pouco acima da mais baixa, como um térreo acima do terreno externo ou um desnível. As alturas começam na superfície mais baixa. Para medir a partir da superior, coloque uma caixa de recorte em volta da parte acima dela.',
   noteCeilingApproximate: 'Tetos costumam ser capturados com poucos pontos: o pé-direito e o volume fechado são aproximados.',
   noteCeilingMissing: 'Ainda não há um teto bem definido capturado: altura e volume ficam indisponíveis até a superfície superior ser escaneada.',
+  noteLevelsUnsure: 'Há uma segunda superfície semelhante a um piso acima da mais baixa e nenhum teto bem definido foi encontrado, por isso o número de níveis não foi determinado. Para medir um nível, coloque uma caixa de recorte em volta dele.',
   noteWallsEstimate: 'Os valores de paredes e planos são estimativas práticas, não um levantamento certificado.',
   noteOpenObject: 'Objeto aberto: o volume fechado é um envelope de caixa, não a medição de um sólido.',
   noteAngularSubset:
@@ -466,6 +483,12 @@ const PT: Catalog = {
     'Prévia experimental: paredes traçadas a partir da varredura, não uma planta medida; requer validação visual.',
   planCaptionLines:
     'Prévia da planta: paredes ajustadas como linhas retas. Experimental, não destinada à construção.',
+  planUnsureRooms:
+    'Um ambiente com ~ divide uma parede com outro espaço escaneado, e só um lado dessa parede foi escaneado. Sua área é uma estimativa.',
+  planNeedsLevel:
+    'Não desenhada: a varredura tem mais de um nível. Escolha um nível, ou recorte a varredura a um pavimento, para um relatório com a planta.',
+  planNotDrawn: 'Não desenhada: {reason}',
+  planLowestLevel: SCAN_BASIS_TEXT.planLowestLevel[2],
 };
 
 const FR: Catalog = {
@@ -484,6 +507,7 @@ const FR: Catalog = {
   ceilingHeight: 'Hauteur sous plafond',
   enclosedVolume: 'Volume englobé',
   storeys: 'Niveaux',
+  storeysUnsure: 'Non déterminé : une deuxième surface semblable à un sol se trouve environ {h} au-dessus de la plus basse',
   floor: 'Sol',
   ceiling: 'Plafond',
   walls: 'Murs',
@@ -540,7 +564,7 @@ const FR: Catalog = {
   kMetricVersion: 'Version des métriques',
   kGenerated: 'Généré le',
   kSource: 'Source',
-  sourceCombined: '{name}, combiné avec {others}',
+  sourceCombined: SCAN_BASIS_TEXT.sourceCombined[3],
   kScanType: 'Type de scan',
   kUnits: 'Unités',
   kPoints: 'Points',
@@ -549,8 +573,9 @@ const FR: Catalog = {
   kEvidence: "Éléments d'appui",
   kLanguage: 'Langue',
   pointsLine: '{measured} mesurés / {loaded} chargés dans la visionneuse',
-  coverageLine: '{coverage}. Les valeurs proviennent des points lus.',
-  truncated: 'Tronqué : {read} points lus sur {declared}',
+  coverageLine: SCAN_BASIS_TEXT.coverageLine[3],
+  truncated: SCAN_BASIS_TEXT.truncated[3],
+  truncatedHeader: SCAN_BASIS_TEXT.truncatedHeader[3],
 
   notSurveyGrade: "Usage : pas de qualité topographique sans validation par des points de contrôle terrain.",
   evidence:
@@ -560,9 +585,7 @@ const FR: Catalog = {
     + "implémentations ni validation terrain. Ne présentez pas ce document comme un livrable validé.",
 
   noteStream: 'Calculé sur les points chargés dans la visionneuse.',
-  noteStreamPartial:
-    "Provisoire : seule la partie déjà diffusée du scan a été mesurée ; dimensions, surfaces "
-    + "et volumes changeront à mesure du chargement. Laissez le nuage complet se charger, puis relancez.",
+  noteStreamPartial: SCAN_BASIS_TEXT.noteStreamPartial[3],
   noteUnitUnverified:
     "Les unités des coordonnées ne sont pas vérifiées : dimensions, surfaces, volumes et densités "
     + "sont donnés dans les unités du fichier, pas en mètres. Confirmez le SCR source "
@@ -595,6 +618,7 @@ const FR: Catalog = {
   noteCloseSurface: "Une autre surface étendue se trouve peu au-dessus de la plus basse, comme un rez-de-chaussée au-dessus du terrain extérieur ou un demi-niveau. Les hauteurs partent de la surface la plus basse. Pour mesurer depuis la plus haute, placez une boîte de découpe autour de la partie située au-dessus.",
   noteCeilingApproximate: 'Les plafonds sont souvent peu captés : la hauteur sous plafond et le volume englobé sont approximatifs.',
   noteCeilingMissing: "Aucun plafond net n'est encore capté : hauteur et volume restent indisponibles tant que la surface supérieure n'est pas scannée.",
+  noteLevelsUnsure: "Une deuxième surface semblable à un sol se trouve au-dessus de la plus basse et aucun plafond net n'a été trouvé : le nombre de niveaux n'a pas été déterminé. Pour mesurer un niveau, placez une boîte de découpe autour de lui.",
   noteWallsEstimate: 'Les valeurs des murs et des surfaces planes sont des estimations pratiques, pas un levé certifié.',
   noteOpenObject: "Objet ouvert : le volume englobé est une enveloppe de boîte, pas la mesure d'un solide.",
   noteAngularSubset:
@@ -616,6 +640,12 @@ const FR: Catalog = {
     "Aperçu expérimental : murs tracés à partir du scan, pas un plan mesuré ; à valider visuellement.",
   planCaptionLines:
     'Aperçu du plan : murs ajustés en lignes droites. Expérimental, ne pas utiliser pour la construction.',
+  planUnsureRooms:
+    'Une pièce avec ~ partage un mur avec un autre espace scanné, et un seul côté de ce mur a été scanné. Sa surface est estimée.',
+  planNeedsLevel:
+    'Non tracé : le scan a plus d\'un niveau. Choisissez un niveau, ou limitez le scan à un étage, pour un rapport avec son plan.',
+  planNotDrawn: 'Non tracé : {reason}',
+  planLowestLevel: SCAN_BASIS_TEXT.planLowestLevel[3],
 };
 
 const DE: Catalog = {
@@ -634,6 +664,7 @@ const DE: Catalog = {
   ceilingHeight: 'Raumhöhe',
   enclosedVolume: 'Umschlossenes Volumen',
   storeys: 'Geschosse / Ebenen',
+  storeysUnsure: 'Nicht bestimmt: Eine zweite bodenähnliche Fläche liegt etwa {h} über der untersten',
   floor: 'Boden',
   ceiling: 'Decke',
   walls: 'Wände',
@@ -690,7 +721,7 @@ const DE: Catalog = {
   kMetricVersion: 'Metrikversion',
   kGenerated: 'Erstellt',
   kSource: 'Quelle',
-  sourceCombined: '{name}, kombiniert mit {others}',
+  sourceCombined: SCAN_BASIS_TEXT.sourceCombined[4],
   kScanType: 'Scantyp',
   kUnits: 'Einheiten',
   kPoints: 'Punkte',
@@ -699,8 +730,9 @@ const DE: Catalog = {
   kEvidence: 'Evidenz',
   kLanguage: 'Sprache',
   pointsLine: '{measured} gemessen / {loaded} im Viewer geladen',
-  coverageLine: '{coverage}. Die Werte stammen aus den gelesenen Punkten.',
-  truncated: 'Abgeschnitten: {read} von {declared} Punkten gelesen',
+  coverageLine: SCAN_BASIS_TEXT.coverageLine[4],
+  truncated: SCAN_BASIS_TEXT.truncated[4],
+  truncatedHeader: SCAN_BASIS_TEXT.truncatedHeader[4],
 
   notSurveyGrade: 'Eignung: nicht vermessungstauglich, sofern nicht anhand von Kontrollpunkten im Feld validiert.',
   evidence:
@@ -710,9 +742,7 @@ const DE: Catalog = {
     + 'Feldvalidierung. Dieses Dokument nicht als validiertes Lieferergebnis darstellen.',
 
   noteStream: 'Beruht auf den im Viewer geladenen Punkten.',
-  noteStreamPartial:
-    'Vorläufig: Bisher ist nur der bereits gestreamte Teil des Scans gemessen; Abmessungen, Flächen und '
-    + 'Volumen ändern sich, wenn mehr geladen wird. Die ganze Wolke laden lassen und dann neu berechnen.',
+  noteStreamPartial: SCAN_BASIS_TEXT.noteStreamPartial[4],
   noteUnitUnverified:
     'Die Koordinateneinheiten sind nicht geprüft, daher sind Abmessungen, Flächen, Volumen und Dichten '
     + 'in den eigenen Einheiten der Datei angegeben, nicht in Metern. Das Quell-KBS bestätigen, '
@@ -745,6 +775,7 @@ const DE: Catalog = {
   noteCloseSurface: 'Eine weitere ausgedehnte Fläche liegt knapp über der untersten, etwa ein Erdgeschoss über dem Außengelände oder ein Halbgeschoss. Die Höhen beginnen an der untersten Fläche. Um ab der höheren zu messen, legen Sie eine Schnittbox um den Teil darüber.',
   noteCeilingApproximate: 'Decken werden oft nur spärlich erfasst: Raumhöhe und umschlossenes Volumen sind Näherungswerte.',
   noteCeilingMissing: 'Noch keine klare Decke erfasst: Höhe und Volumen sind erst verfügbar, wenn die obere Fläche gescannt ist.',
+  noteLevelsUnsure: 'Über der untersten Fläche liegt eine zweite bodenähnliche Fläche, und es wurde keine klare Decke gefunden, daher wurde die Zahl der Ebenen nicht bestimmt. Um eine Ebene zu messen, legen Sie eine Schnittbox um sie.',
   noteWallsEstimate: 'Werte für Wände und ebene Flächen sind pragmatische Schätzungen, keine zertifizierte Vermessung.',
   noteOpenObject: 'Offenes Objekt: Das umschlossene Volumen ist eine Quaderhülle, keine Festkörpermessung.',
   noteAngularSubset:
@@ -766,6 +797,12 @@ const DE: Catalog = {
     'Experimentelle Vorschau: Wände aus dem Scan nachgezeichnet, kein gemessener Grundriss; visuelle Prüfung erforderlich.',
   planCaptionLines:
     'Grundrissvorschau: Wände als gerade Linien eingepasst. Experimentell, nicht für den Bau.',
+  planUnsureRooms:
+    'Ein Raum mit ~ teilt eine Wand mit einem anderen gescannten Bereich, und nur eine Seite dieser Wand wurde gescannt. Seine Fläche ist ein Schätzwert.',
+  planNeedsLevel:
+    'Nicht gezeichnet: Der Scan hat mehr als eine Ebene. Wählen Sie eine Ebene, oder beschneiden Sie den Scan auf ein Geschoss, für einen Bericht mit Grundriss.',
+  planNotDrawn: 'Nicht gezeichnet: {reason}',
+  planLowestLevel: SCAN_BASIS_TEXT.planLowestLevel[4],
 };
 
 export const SPACE_REPORT_TEXT: Readonly<Record<ExportLanguage, Catalog>> = { en: EN, es: ES, pt: PT, fr: FR, de: DE };

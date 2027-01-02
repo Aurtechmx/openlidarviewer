@@ -90,5 +90,5 @@ export function lightProvenance(input: LightProvenanceInput): LightProvenance {
 /** One plain-text line for formats whose only slot is a description. */
 export function lightProvenanceLine(p: LightProvenance): string {
   return `Provenance: ${p.software} ${p.version} (${p.commit}${treeMarker(p)}); generated ${p.generatedAt}; `
-    + `source ${p.source ?? 'unknown'}; source SHA-256 ${sourceSha256Text(p)}; CRS ${p.crs}; ${crsOriginLine(p.crsOrigin)}; interpretation level ${interpretationLevelText(p.interpretationLevel)}; data basis ${p.dataBasis}.${p.sourceCredit ? ` Source credit: ${p.sourceCredit}` : ''}`;
+    + `source ${p.source ?? 'unknown'}; source SHA-256 ${sourceSha256Text(p)}; CRS ${p.crs}; ${crsOriginLine(p.crsOrigin)}; interpretation level ${interpretationLevelText(p.interpretationLevel)}; data basis ${p.dataBasis}${p.coverageNote ? ` (${p.coverageNote})` : ''}.${p.sourceCredit ? ` Source credit: ${p.sourceCredit}` : ''}`;
 }

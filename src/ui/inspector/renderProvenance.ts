@@ -13,14 +13,19 @@
  */
 
 import { el } from '../dom';
+import { keepFocus } from '../keepFocus';
 import type { ProvenanceFingerprint, CaptureType } from '../../diagnostics/provenance';
 
-/** Render the full Provenance fingerprint body into `body`. */
+/** Render the full Provenance fingerprint body into `body`. A focused menu keeps the focus. */
 export function renderProvenance(
   body: HTMLElement,
   f: ProvenanceFingerprint,
   onOverride: (type: CaptureType) => void,
 ): void {
+  keepFocus(body, () => draw(body, f, onOverride));
+}
+
+function draw(body: HTMLElement, f: ProvenanceFingerprint, onOverride: (type: CaptureType) => void): void {
   body.replaceChildren();
 
   // Headline — capture type + confidence badge.

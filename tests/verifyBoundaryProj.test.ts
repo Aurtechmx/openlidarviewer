@@ -7,10 +7,9 @@
  * and the latitude limits.
  */
 import { describe, it, expect } from 'vitest';
-import { spawnSync } from 'node:child_process';
 import { projectRingToUtm, type ProjectedRing, type UtmGrid } from '../src/geo/utmRing';
 import type { LonLat } from '../src/io/analysisBoundary';
-import { requireGdalTools, GDAL_PYTHON, gdalPythonEnv } from './helpers/requireGdal';
+import { requireGdalTools, runGdalPython } from './helpers/requireGdal';
 
 const project = (ring: readonly LonLat[], to: UtmGrid): ProjectedRing => {
   const r = projectRingToUtm(ring, to);
@@ -65,9 +64,9 @@ describe.runIf(HAVE_PROJ)('against PROJ', () => {
       const ring: LonLat[] = [at, [at[0] + size, at[1] + size * 0.13], [at[0] + size * 0.8, at[1] + size]];
       return { epsg: (to.hemisphere === 'N' ? 32600 : 32700) + to.zone, ring, poly: project(ring, to).ring };
     }));
-    const r = spawnSync(GDAL_PYTHON, ['-I', '-c', PROJ_CHECK], { input: JSON.stringify(cases), env: gdalPythonEnv(), encoding: 'utf8', maxBuffer: 1 << 26 });
+    const r = runGdalPython(PROJ_CHECK, JSON.stringify(cases));
     expect(r.stderr).toBe('');
-    const got = JSON.parse(r.stdout) as Array<[number, number]>;
+    const got = JSON.parse(r.stdout.toString()) as Array<[number, number]>;
     expect(got).toHaveLength(PLACES.length * 3);
     expect(Math.max(...got.map((g) => g[0]))).toBeLessThan(0.001);
     // The setting bounds the midpoint; a quarter point can lie a little farther out.

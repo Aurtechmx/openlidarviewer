@@ -114,14 +114,28 @@ export function provenanceHeight(rows: readonly ProvenanceRow[]): number {
   return rows.reduce((a, r) => a + Math.max(r.key.length, r.value.length) * PROV_LEAD, 0);
 }
 
-/** Draws the rows with the first baseline at `y`. Returns the y below them. */
-export function drawProvenanceRows(page: PDFPage, rows: readonly ProvenanceRow[], x: number, y: number, kit: StyledReport): number {
+/** Where a block of lines goes on: a page, and the first baseline on it. */
+interface BlockStart { readonly page: PDFPage; readonly y: number }
+
+/**
+ * Draws the rows from `start`. A row that would end below `floor` goes to the
+ * page `next` opens, and a row taller than a page goes on from page to page.
+ */
+export function drawProvenanceRows(start: BlockStart, rows: readonly ProvenanceRow[], x: number, kit: StyledReport, floor: number, next: () => BlockStart): void {
   const t = kit.tokens, f = kit.fonts;
-  let cy = y;
+  let { page, y } = start;
+  let top = y;
+  const turn = (): void => { ({ page, y } = next()); top = y; };
   for (const r of rows) {
-    r.key.forEach((ln, i) => page.drawText(ln, { x, y: cy - i * PROV_LEAD, size: PROV_SIZE, font: f.sans, color: kit.color(t.dim) }));
-    r.value.forEach((ln, i) => page.drawText(ln, { x: x + PROV_KEY_W, y: cy - i * PROV_LEAD, size: PROV_SIZE, font: f.sans, color: kit.color(t.ink) }));
-    cy -= Math.max(r.key.length, r.value.length) * PROV_LEAD;
+    const lines = Math.max(r.key.length, r.value.length);
+    if (y < top && y - lines * PROV_LEAD < floor) turn();
+    for (let from = 0; from < lines;) {
+      const n = Math.min(lines - from, Math.max(1, Math.floor((y - floor) / PROV_LEAD)));
+      r.key.slice(from, from + n).forEach((ln, i) => page.drawText(ln, { x, y: y - i * PROV_LEAD, size: PROV_SIZE, font: f.sans, color: kit.color(t.dim) }));
+      r.value.slice(from, from + n).forEach((ln, i) => page.drawText(ln, { x: x + PROV_KEY_W, y: y - i * PROV_LEAD, size: PROV_SIZE, font: f.sans, color: kit.color(t.ink) }));
+      y -= n * PROV_LEAD;
+      from += n;
+      if (from < lines) turn();
+    }
   }
-  return cy;
 }

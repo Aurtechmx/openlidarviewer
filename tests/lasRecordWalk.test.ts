@@ -56,6 +56,22 @@ describe('walkLasRecords', () => {
     expect(b.out).toEqual(a.out);
   });
 
+  it('reads no more than the header records of a LAZ with a long gap before its points', async () => {
+    const bytes = new Uint8Array(readFileSync(join(__dirname, 'fixtures', 'multichunk.laz')));
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const points = view.getUint32(96, true);
+    const gap = 6 * 1024 * 1024;
+    view.setBigInt64(points, view.getBigInt64(points, true) + BigInt(gap), true);
+    view.setUint32(96, points + gap, true);
+    let largest = 0;
+    const file = new File([bytes.slice(0, points), new Uint8Array(gap), bytes.slice(points)], 'gap.laz');
+    const slice = file.slice.bind(file);
+    file.slice = (from = 0, to = file.size) => { largest = Math.max(largest, to - from); return slice(from, to); };
+    const { out } = await records(file);
+    expect(out).toEqual((await records(fixture('multichunk.laz'))).out);
+    expect(largest).toBeLessThanOrEqual(4 * 1024 * 1024);
+  });
+
   it('selects ground returns from a LAZ file read in full, one per cell', async () => {
     const s = await selectGroundPoints({ file: fixture('evlr-crs-utm15.laz'), spacing: 5 });
     expect(s.counts.records).toBe(s.header.pointCount);

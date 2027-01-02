@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { dropBytes } from './geomFixtures';
 
@@ -30,14 +31,24 @@ test('a level is picked, measured on its own, and the whole interior comes back'
   const level = (name: string) => panel.locator('.olv-object-levels').getByRole('button', { name, exact: true });
   await expect(level('All levels')).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 });
   await expect(value('Ceiling height')).toHaveText('—');
+  // A plan shows one level, so it waits for a choice.
+  const plan = panel.getByRole('button', { name: 'Floor plan preview' });
+  await expect(plan).toBeDisabled();
+  await expect(panel).toContainText('A floor plan shows one level. Choose a level above');
 
   await level('Level 1').click();
   await expect(level('Level 1')).toHaveAttribute('aria-pressed', 'true');
   await expect(value('Ceiling height')).toContainText(/^(2\.9|3\.0)/);
+  const sheet = page.waitForEvent('download');
+  await plan.click();
+  const file = await sheet;
+  expect(file.suggestedFilename()).toMatch(/level-1.*floorplan\.svg$/i);
+  expect(readFileSync((await file.path())!, 'utf8')).toContain('<svg');
   await level('Level 2').click();
   await expect(level('Level 2')).toHaveAttribute('aria-pressed', 'true');
   await expect(value('Ceiling height')).toContainText(/^2\.[45]/);
   await level('All levels').click();
   await expect(level('All levels')).toHaveAttribute('aria-pressed', 'true');
   await expect(value('Ceiling height')).toHaveText('—');
+  await expect(plan).toBeDisabled();
 });

@@ -31,6 +31,7 @@
  * (see `docs/architecture/architecture-map.md`).
  */
 
+import { meshUpOf, type MeshUpSource } from '../model/meshUp';
 import { singleLine } from '../export/safeText';
 import { scanReportOrientation, scanReportPaper } from '../export/scanReportOrientation';
 import { sheetStyle } from '../render/measure/mapSheetExportOptions';
@@ -65,7 +66,7 @@ import type { loadReportEngine } from '../lazyChunks';
 import { streamingFormatToken, type StreamingSource } from '../render/streaming/StreamingSource';
 import { classificationCoverage } from '../render/class/classificationCoverage';
 import { cloudClassShareBasis, cloudHeldPoints, namesItsPoints, unclassifiedShare } from '../model/classShareBasis';
-import { truncationNote, truncationOf, truncationText, type Truncation } from '../io/truncation';
+import { truncationCountUnknown, truncationNote, truncationOf, truncationText, type Truncation } from '../io/truncation';
 import { annotationsOwnedByActive, measurementsOwnedByActive, type OwnershipView } from './measurementOwnership';
 import { withholdUnresolvedUp } from './layerUpFrames';
 import { measurementRowText } from './measureResultModel';
@@ -212,7 +213,7 @@ export function sourceElevationRange(
  * height, density or elevation, and carries the reason instead.
  */
 export function staticScanExtent(
-  cloud: Pick<PointCloud, 'sourceFormat' | 'sourceOrigin'>,
+  cloud: Pick<PointCloud, 'sourceFormat' | 'sourceOrigin'> & MeshUpSource,
   crs: ResolvedCrs | null,
   fileN: number | null,
   bounds: { readonly min: readonly number[]; readonly max: readonly number[] },
@@ -222,7 +223,7 @@ export function staticScanExtent(
   upAxisRefusal: string | undefined;
 } {
   const ctx = spatialContextFrom(crs);
-  const upFrame = layerUpFrameFromContext(cloud.sourceFormat, ctx);
+  const upFrame = layerUpFrameFromContext(cloud.sourceFormat, ctx, meshUpOf(cloud));
   const upAxisRefusal = upFrameRefusal(upFrame) ?? undefined;
   const zUp = upFrame.ok && upFrame.axis === 'z';
   const b = bounds;
@@ -380,9 +381,14 @@ export function exportGeoContext(deps: ReportExportDeps): GeoExportContext {
   }
   const sc = viewer.streamingCloud;
   if (sc) {
-    return { origin: sc.renderOrigin, crsName: effectiveCrsName(crs, () => streamFitsDegrees(sc)), name: sc.name, crs, source: { key: sc, streamed: true }, interpretation: sourceInterpretationOf(undefined, 'resident-only') };
+    return { origin: sc.renderOrigin, crsName: effectiveCrsName(crs, () => streamFitsDegrees(sc)), name: sc.name, crs, source: { key: sc, streamed: true }, interpretation: { ...sourceInterpretationOf(undefined, 'resident-only'), ...(sc.truncation ? { coverageNote: truncationText(sc.truncation) } : {}) } };
   }
   return { origin: [0, 0, 0], crsName: undefined, name: null };
+}
+
+/** What the report says of a file that was not read whole. A header that declares too few points does not declare the points the file holds, and a file cut inside a block header declares no total. `stated` is the count beside it when that is a preview sample's, not the points read. */
+function truncationRows(t: Truncation | null | undefined, stated?: number | null): Pick<MetadataInputs, 'coverageNote' | 'declaredPointCount'> {
+  return t ? { coverageNote: truncationText(t), ...(t.lowCount || truncationCountUnknown(t) || (stated != null && stated !== t.read) ? {} : { declaredPointCount: t.declared }) } : {};
 }
 
 /**
@@ -530,6 +536,7 @@ export async function generateReportPdf(
         nodes: nodeCounts.resident,
         totalNodes: nodeCounts.known,
       },
+      ...truncationRows(streamingCloud.truncation, streamingCloud.sourcePointCount),
       ...(elevationRange ? { elevationRange } : {}),
       ...crsRows,
       // Class-filter honesty — when a filter narrows the live view, disclose
@@ -576,7 +583,7 @@ export async function generateReportPdf(
       // Class-filter honesty — when a filter narrows the live view, disclose
       // it so the PDF's full-cloud figures aren't read as filter-scoped.
       ...(deps.classScopeStamp() ? { classScopeNote: deps.classScopeStamp() } : {}),
-      ...(trunc ? { coverageNote: truncationText(trunc), declaredPointCount: trunc.declared } : {}),
+      ...truncationRows(trunc),
       // The report states the file's total, but analysed figures read what is held.
       ...(!trunc ? { pointBasis: fileN > staticCloud.pointCount ? pointBasisLine(false, staticCloud.pointCount, fileN) : pointBasisLine(true, fileN, null) } : {}),
       // The elevation range is read off the held points, a sample of the file.

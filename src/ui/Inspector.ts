@@ -1,3 +1,4 @@
+import type { UpAxisSection } from '../app/upAxisControl';
 import { chunkFailureText, clearChunkFailure, countChunkFailure } from '../app/staleChunkReload';
 import { chunkFailureNote } from './chunkFailureNote';
 import { el, iconButton, formatCount, placeChildren } from './dom';
@@ -802,8 +803,10 @@ export class Inspector {
   private _onCrsOverride: ((override: CrsOverride) => void) | null = null;
   /** The lazy `renderCrs` chunk, once loaded — see `_renderProvenanceFn`. */
   private _renderCrsFn:
-    | ((body: HTMLElement, c: ResolvedCrs, onOverride: (override: CrsOverride) => void, saved?: 'saved' | 'pending' | 'session' | 'unsaved' | null, recordsNotRead?: boolean) => void)
+    | ((body: HTMLElement, c: ResolvedCrs, onOverride: (override: CrsOverride) => void, saved?: 'saved' | 'pending' | 'session' | 'unsaved' | null, recordsNotRead?: boolean, up?: UpAxisSection | null) => void)
     | null = null;
+  /** The up axis of the active scan, when it is the user's to choose. Set by the caller. */
+  upAxisSection: () => UpAxisSection | null = () => null;
   /** In-flight import of the CRS chunk. */
   private _crsChunkPromise: Promise<typeof this._renderCrsFn> | null = null;
   /** The last CRS handed to setCrs(), for latest-wins and for the retry caption. */
@@ -2824,7 +2827,7 @@ export class Inspector {
     this._pendingCrsRecordsNotRead = recordsNotRead;
     this._notifySource();
     if (this._renderCrsFn) {
-      this._renderCrsFn(this._crsBody, resolved, (o) => this._onCrsOverride?.(o), saved, recordsNotRead);
+      this._renderCrsFn(this._crsBody, resolved, (o) => this._onCrsOverride?.(o), saved, recordsNotRead, this.upAxisSection());
       this._deliverDeferredCrsFocus();
       return;
     }
@@ -2837,7 +2840,7 @@ export class Inspector {
         this._showCrsLoadError();
         return;
       }
-      renderCrs(this._crsBody, resolved, (o) => this._onCrsOverride?.(o), saved, recordsNotRead);
+      renderCrs(this._crsBody, resolved, (o) => this._onCrsOverride?.(o), saved, recordsNotRead, this.upAxisSection());
       this._deliverDeferredCrsFocus();
     });
   }

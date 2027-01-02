@@ -16,6 +16,7 @@
  */
 import type { RangeSource } from '../range/RangeSource';
 import { decodeContext } from '../lasDecodeShared';
+import type { Truncation } from '../truncation';
 import { openSlicedLas, type SlicedLasOptions } from './slicedLasReader';
 import type { PointSource, SourceHeader } from './oocIndexer';
 import {
@@ -38,8 +39,10 @@ export interface SlicedLasSource {
   readonly origin: [number, number, number];
   /** What the batches read so far show of the marks in the records; settled after a whole pass. */
   readonly marks: TileMarks;
-  /** Set when the header bounds were not trusted. */
-  readonly originWarning?: string;
+  /** What the load says about the header. */
+  readonly headerWarning?: string;
+  /** Set when the header declares fewer points than the file holds. */
+  readonly truncation?: Truncation;
 }
 
 /**
@@ -87,7 +90,8 @@ export async function openSlicedLasSource(
     complete: opened.complete,
     origin: opened.origin,
     marks,
-    originWarning: opened.originWarning,
+    headerWarning: opened.headerWarning,
+    truncation: opened.truncation,
   };
 }
 

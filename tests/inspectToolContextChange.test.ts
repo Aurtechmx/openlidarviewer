@@ -57,6 +57,40 @@ describe('InspectTool coordinate context change', () => {
     expect(tool.selectionForExport()).not.toBeNull();
   });
 
+  it('leaves every part of the card in place when the same context is sent again', () => {
+    // A rebuilt card takes away a heading that is being pressed, and its click.
+    const tool = picked();
+    const parts = (): unknown[] => [...((tool as unknown as { _cardBody: FakeEl })._cardBody.children)];
+    const before = parts();
+    expect(before.length).toBeGreaterThan(3);
+    tool.setCoordinateContext({ origin: [500000, 4400000, 0], crs: { ...projected } });
+    const after = parts();
+    expect(after.length).toBe(before.length);
+    expect(after.every((part, i) => part === before[i])).toBe(true);
+  });
+
+  it('keeps an open section open for the next pick, before its toggle event has come', () => {
+    const tool = picked();
+    const section = (): FakeEl & { open: boolean } =>
+      (tool as unknown as { _cardBody: FakeEl })._cardBody.children.find((c) => (c as FakeEl).className.includes('olv-inspect-local')) as FakeEl & { open: boolean };
+    const pickAgain = (): void => tool.showPoint(
+      makePointInfo({
+        layer: 'a.laz', index: 2, local: [11, 21, 31], origin: [500000, 4400000, 0],
+        distance: 5, intensity: null, classification: null, rgb: null,
+      }),
+      new THREE.Vector3(0, 0, -5),
+    );
+    const first = section();
+    expect(first.open).toBe(false);
+    first.open = true; // the browser opens it at the click and sends the event later
+    pickAgain();
+    expect(section()).not.toBe(first);
+    expect(section().open).toBe(true);
+    section().open = false;
+    pickAgain();
+    expect(section().open).toBe(false);
+  });
+
   it('clears the card after a CRS override', () => {
     const tool = picked();
     tool.setCoordinateContext({ origin: [500000, 4400000, 0], crs: geographic });

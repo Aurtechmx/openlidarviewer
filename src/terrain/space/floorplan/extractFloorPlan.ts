@@ -66,6 +66,7 @@
  * Pure data, deterministic. No DOM, no pdf-lib.
  */
 
+import { OPENINGS_NOTE, SUITABILITY_NOTE } from './standingNotes';
 import type { Axis } from '../../scanShape';
 import { wallSlice, type FloorBasis, type BandBasis } from './wallSlice';
 import {
@@ -168,7 +169,7 @@ export interface FloorPlanModel {
   readonly openSpaceAreaM2: number;
   /**
    * True when the wall poché was re-extruded FROM the centerline wall graph
-   * (wallGraph.ts) — one measured thickness per wall run, corner joins at
+   * (wallGraph.ts) — one line width per wall run, corner joins at
    * junctions — rather than traced straight off the normalised mask. The
    * sheet may then honestly say "wall-graph reconstruction".
    */
@@ -186,8 +187,11 @@ export interface FloorPlanModel {
    * design: a boundary-sample statistic, not a survey confidence figure.
    */
   readonly wallRingObservedFrac: ReadonlyArray<number>;
-  /** Measured median wall thickness (m) from the centerline pass; null when
-   * the pass could not run (no walls). */
+  /**
+   * On a plan drawn from fitted walls, the median thickness (m) of the walls
+   * with both faces scanned. On a traced plan, the median width of the traced
+   * lines: one cell or more, and not the thickness of a wall. Null without walls.
+   */
   readonly wallThicknessM: number | null;
   /** True when the centerline pass actually removed echo/clutter wall mass. */
   readonly thicknessNormalized: boolean;
@@ -265,7 +269,7 @@ export type FloorPlanNote =
   | { readonly code: 'snap-axes' }
   | { readonly code: 'snap-none' }
   | { readonly code: 'snap-lost' }
-  | { readonly code: 'echo'; readonly thickness: number; readonly removed: number }
+  | { readonly code: 'echo'; readonly line: number; readonly cell: number; readonly removed: number }
   | { readonly code: 'demoted'; readonly count: number }
   | { readonly code: 'contents'; readonly found: number; readonly drawn: number }
   | { readonly code: 'wall-graph'; readonly nodes: number; readonly edges: number }
@@ -328,10 +332,7 @@ export interface FloorPlanParams {
   readonly minPoints?: number;
 }
 
-export const SUITABILITY_NOTE =
-  'Derived from the point cloud: suitable for orientation and layout reference, not for construction, survey, or legal use.';
-export const OPENINGS_NOTE =
-  'Wall gaps are where the scan has no wall returns: doorways or unscanned runs; gaps wider than the door-keep threshold are never bridged.';
+export { OPENINGS_NOTE, SUITABILITY_NOTE };
 
 /** Simplification tolerance in cells — recovers straight runs from the raster. */
 const SIMPLIFY_CELLS = 1.25;
@@ -900,9 +901,9 @@ export function extractFloorPlan(
   reasons.push(snapReason);
   notes.push({ code: snapCode });
   if (thicknessNormalized) {
-    notes.push({ code: 'echo', thickness: norm.medianThicknessM, removed: removedM2 });
+    notes.push({ code: 'echo', line: norm.medianThicknessM, cell, removed: removedM2 });
     reasons.push(
-      `Echo-fattened wall mass (a wall scanned from both sides reads double) was collapsed onto its centerline at the measured ~${norm.medianThicknessM.toFixed(2)} m wall thickness (${removedM2.toFixed(1)} m² removed).`,
+      `Echo-fattened wall mass (a wall scanned from both sides reads double) was collapsed onto its centerline at the traced line width of ~${norm.medianThicknessM.toFixed(2)} m (cell ${cell.toFixed(2)} m), ${removedM2.toFixed(1)} m² removed. The wall thickness was not measured.`,
     );
   }
   if (norm.demotedCount > 0) {
@@ -918,7 +919,7 @@ export function extractFloorPlan(
   if (fromWallGraph) {
     notes.push({ code: 'wall-graph', nodes: graph.nodes.length, edges: graph.edges.length });
     reasons.push(
-      `Walls reconstructed from the centerline wall graph (${graph.nodes.length} node(s), ${graph.edges.length} edge(s)): one measured thickness per wall run, corners joined at junctions; only runs the skeleton traced are drawn.`,
+      `Walls reconstructed from the centerline wall graph (${graph.nodes.length} node(s), ${graph.edges.length} edge(s)): one traced line width per wall run, corners joined at junctions. Only runs the skeleton traced are drawn. The wall thickness was not measured.`,
     );
   }
   if (rooms.length > 0) {

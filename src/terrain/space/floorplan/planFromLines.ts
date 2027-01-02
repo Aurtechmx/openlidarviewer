@@ -6,7 +6,7 @@
  * to the page. `turnedRad` says how far that is from the scan's axes.
  */
 
-import { FLOOR_STEP_M, floorCandidates, planLines, surfaceNearZero, type AngledWall, type PlanLines, type PlanWall } from './planLines';
+import { FLOOR_STEP_M, floorCandidates, planLines, surfaceNearZero, type AngledWall, type PlanLines, type PlanOpening, type PlanWall } from './planLines';
 import { detectRooms, type RoomRegion } from './roomDetect';
 import type { OccupancyGrid } from './occupancyGrid';
 import type { Ring } from './vectorize';
@@ -39,6 +39,12 @@ const BARE_M2 = 4;
 /** Steps of one wall that is out of square: at most this far apart across it, and less than a doorway along it. */
 const JOG_M = 0.15;
 const JOG_GAP_M = 0.5;
+/** Two runs of one wall show the same face when their faces are this near. */
+const SAME_FACE_M = 0.03;
+/** Faces nearer than this are the two sides of one thick wall, and no space lies between them. */
+const THICK_WALL_M = 0.7;
+/** An open space counts behind a wall when its floor was scanned along at least this much of it. */
+const OPEN_SPACE_M = 1;
 /** A side of a room lies on a wall face when it is this near. */
 const AT_FACE_M = 0.1;
 /** A room with a side stepping further than this across has no one width or depth. */
@@ -141,6 +147,90 @@ const inside = (x: number, y: number, ring: Ring): boolean => {
   return odd;
 };
 
+/**
+ * The listed rooms that end at a wall whose own face was not scanned, or may
+ * not have been. One face does not show which space it belongs to, or how thick
+ * the wall is, so such a room can end a wall's thickness further in. That holds
+ * when the other side is a closed space of any size, or an open one with
+ * scanned floor along half the wall and {@link OPEN_SPACE_M} of it. Floor at an
+ * open door or window is seen through it and says nothing about the wall beside
+ * it. A wall with nothing scanned behind it leaves the room as measured.
+ */
+function besideOneFace({ walls, angled, openings }: PlanLines, spaces: readonly RoomRegion[], listed: ReadonlySet<RoomRegion>, grid: OccupancyGrid, hasFloor: (x: number, y: number) => boolean, floorCell: number): ReadonlySet<RoomRegion> {
+  const found = new Set<RoomRegion>();
+  const cell = grid.cellX;
+  /** The side of a one-face run that the face belongs to, when a wall with both faces continues it. Side 0 lies to the right of the run's direction. */
+  const ownSide = (w: PlanWall): 0 | 1 | null => {
+    const off = (t: PlanWall): number => Math.min(Math.abs(t.low - w.face), Math.abs(t.high - w.face));
+    const next = walls.find((t) => t.bothFaces && t.axis === w.axis && t.from - w.to <= JOG_GAP_M && w.from - t.to <= JOG_GAP_M && off(t) <= SAME_FACE_M);
+    if (!next) return null;
+    const upper = Math.abs(next.high - w.face) < Math.abs(next.low - w.face);
+    return upper === (w.axis === 0) ? 1 : 0;
+  };
+  const strips: readonly { readonly face: AngledWall['face']; readonly ring: AngledWall['ring']; readonly own: 0 | 1 | null; readonly seenThrough: readonly PlanOpening[] }[] = [
+    ...walls.filter((w) => !w.bothFaces).map((w) => ({
+      face: w.axis === 0 ? [[w.from, w.face], [w.to, w.face]] as const : [[w.face, w.from], [w.face, w.to]] as const,
+      ring: rectangle(w),
+      own: ownSide(w),
+      seenThrough: openings.filter((o) => o.open && o.axis === w.axis && o.low <= w.high + SAME_FACE_M && o.high >= w.low - SAME_FACE_M),
+    })),
+    ...angled.filter((w) => !w.bothFaces).map((w) => ({ ...w, own: null, seenThrough: [] })),
+  ];
+  const isWall = (x: number, y: number): boolean => {
+    const col = Math.floor((x - grid.originX) / cell);
+    const row = Math.floor((y - grid.originY) / cell);
+    return col >= 0 && col < grid.cols && row >= 0 && row < grid.rows && grid.mask[row * grid.cols + col] === 1;
+  };
+  const wallGaps = Array.from({ length: Math.ceil(THICK_WALL_M / cell) }, (_, k) => (k + 2) * cell);
+  for (const { face: [a, b], ring, own, seenThrough } of strips) {
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const [ux, uy] = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
+    const across = ring.map(([x, y]) => (y - a[1]) * ux - (x - a[0]) * uy);
+    const edges = [Math.min(...across), Math.max(...across)] as const;
+    /** What `test` gives first at `along` the wall, at these distances from the strip on one side. */
+    const beyond = <T>(along: number, side: 0 | 1, gaps: readonly number[], test: (x: number, y: number) => T | undefined): T | undefined => {
+      for (const gap of gaps) {
+        const v = edges[side] + (side === 0 ? -gap : gap);
+        const hit = test(a[0] + along * ux - v * uy, a[1] + along * uy + v * ux);
+        if (hit) return hit;
+      }
+      return undefined;
+    };
+    const spaceAt = (along: number, side: 0 | 1): RoomRegion | undefined =>
+      beyond(along, side, [1.5 * cell, 3 * cell], (x, y) => spaces.find((r) => inside(x, y, r.ring)));
+    /** Per room: the steps of wall beside it, those of them with floor behind, and all steps with floor behind, openings included. */
+    const open = new Map<RoomRegion, { wall: number; backed: number; floor: number }>();
+    const steps = Math.ceil(length / Math.max(cell, FLOOR_CELL_M));
+    for (let i = 0; i < steps; i++) {
+      const along = (length * (i + 0.5)) / steps;
+      const at = [spaceAt(along, 0), spaceAt(along, 1)] as const;
+      if (at[0] === at[1]) continue;
+      const place = a[0] * ux + a[1] * uy + along;
+      const opening = seenThrough.some((o) => place >= o.from && place <= o.to);
+      for (const side of [0, 1] as const) {
+        const room = at[side];
+        const back = side === 0 ? 1 : 0;
+        const other = at[back];
+        if (!room || side === own || !listed.has(room)) continue;
+        if (other && listed.has(other)) { found.add(room); continue; }
+        // A second wall face close behind this one: both faces of a thick wall were scanned.
+        const thick = beyond(along, back, wallGaps, isWall);
+        if (other && !thick) { found.add(room); continue; }
+        const count = open.get(room) ?? { wall: 0, backed: 0, floor: 0 };
+        // From one floor cell away, past the cells that hold the foot of the wall itself.
+        const floor = !thick && beyond(along, back, [floorCell, 2 * floorCell], hasFloor) === true;
+        if (floor) count.floor++;
+        if (!opening) { count.wall++; if (floor) count.backed++; }
+        open.set(room, count);
+      }
+    }
+    for (const [room, { wall, backed, floor }] of open) {
+      if (wall > 0 && 2 * backed >= wall && floor * (length / steps) >= OPEN_SPACE_M) found.add(room);
+    }
+  }
+  return found;
+}
+
 /** Returns near the main floor, in plan metres, with their height above it. */
 interface FloorPoints { readonly x: Float64Array; readonly y: Float64Array; readonly h: Float64Array }
 
@@ -172,7 +262,9 @@ function scannedRooms(lines: PlanLines, grid: OccupancyGrid, near: FloorPoints):
       .reduce((most, band) => Math.max(most, own.filter((c) => (c.bins & band) !== 0).length), 0);
   };
   const atFace = Math.max(AT_FACE_M, 2.5 * grid.cellX);
-  const faces = (axis: 0 | 1): number[] => lines.walls.filter((w) => w.axis === axis).flatMap((w) => [w.low, w.high]);
+  // The strip behind a wall scanned from one side is only drawn, so its back is no face to measure to.
+  const faces = (axis: 0 | 1): number[] => lines.walls.filter((w) => w.axis === axis)
+    .flatMap((w) => w.bothFaces ? [w.low, w.high] : [w.face]);
   const across = [faces(1), faces(0)];
   /** The nearest wall face, or NaN when none is at the side: the room then gets no width and depth. */
   const toFace = (v: number, set: readonly number[]): number => {
@@ -181,8 +273,14 @@ function scannedRooms(lines: PlanLines, grid: OccupancyGrid, near: FloorPoints):
   };
   const steps = wallSteps(lines.walls);
   const bare: number[] = [];
-  const rooms = detectRooms(grid, [], null, { minRoomAreaM2: MIN_ROOM_M2, maxRooms: Infinity }).rooms.flatMap((room) => {
+  const spaces = detectRooms(grid, [], null, { minRoomAreaM2: 0, maxRooms: Infinity }).rooms;
+  const regions = spaces.flatMap((room) => {
+    if (room.areaM2 < MIN_ROOM_M2) return [];
     if (floorCells(room.ring) * CELL * CELL < MIN_ROOM_FLOOR * room.areaM2) { bare.push(room.areaM2); return []; }
+    return [room];
+  });
+  const unsure = besideOneFace(lines, spaces, new Set(regions), grid, (x, y) => cells.has(`${Math.floor(x / CELL)},${Math.floor(y / CELL)}`), CELL);
+  const rooms: RoomRegion[] = regions.map((room) => {
     const xs = room.ring.map((p) => p[0]);
     const ys = room.ring.map((p) => p[1]);
     const box = [toFace(Math.min(...xs), across[0]), toFace(Math.max(...xs), across[0]), toFace(Math.min(...ys), across[1]), toFace(Math.max(...ys), across[1])];
@@ -190,7 +288,8 @@ function scannedRooms(lines: PlanLines, grid: OccupancyGrid, near: FloorPoints):
     const d = box[3] - box[2];
     const missing = w * d - room.areaM2;
     const square = missing <= Math.min((1 - RECTANGLE_FILL) * w * d, RECTANGLE_CELLS * grid.cellX * 2 * (w + d)) && !outOfSquare(steps, box);
-    return [square ? { ...room, areaM2: w * d, sizeM: [w, d] as const } : room];
+    if (unsure.has(room)) return { ...room, areaM2: square ? w * d : room.areaM2, uncertainDivider: true };
+    return square ? { ...room, areaM2: w * d, sizeM: [w, d] } : room;
   });
   // A cell that holds the foot of a wall belongs to the room beside it. Its centre lies up to this far outside.
   const beside = CELL / 2 + OUTLINE_IN_M;
@@ -298,7 +397,7 @@ export function planFromLines(
   }
   if (oneFace > 0) {
     say(
-      `${oneFace} of ${runs} wall runs were scanned from one side only. They are drawn thin, behind the scanned face, and their thickness is unknown.`,
+      `${oneFace} of ${runs} wall runs show one face only. They are drawn thin, behind that face, and their thickness is unknown.`,
       { code: 'line-one-face', count: oneFace, of: runs },
     );
   }

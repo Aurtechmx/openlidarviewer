@@ -165,6 +165,7 @@ function fixtureFiles(): Record<string, string> {
     ].join('\n'),
     'docs-site/validation/claim-register.generated.md': `_Register last reviewed at software version **${OLD}**, dated 2030-10-18. 1 claims._\n`,
     'docs/validation/test-evidence.json': json({ version: OLD }),
+    'docs/project/DEPENDENCIES.md': `| SBOM | root \`openlidarviewer@${OLD}\`, 1 components besides the root and 0 nested in them |\n`,
     'docs/project/THIRD_PARTY_NOTICES.md': '| dep | ^1.0.0 | 1.0.0 |\n\n<!-- generated:licence-texts:begin -->\n\n#### dep 1.0.0\n\nMIT\n',
   };
 }

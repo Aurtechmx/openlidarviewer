@@ -12,7 +12,8 @@
  * with `-I`.
  */
 import { spawnSync } from 'node:child_process';
-import { accessSync, constants } from 'node:fs';
+import { accessSync, closeSync, constants, mkdtempSync, openSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { delimiter, isAbsolute, join } from 'node:path';
 
 export const GDAL_OPT_OUT = process.env.OLV_ALLOW_NO_GDAL === '1';
@@ -27,6 +28,25 @@ export function gdalPythonEnv(): NodeJS.ProcessEnv {
   const env = { ...process.env };
   if (env.OLV_GDAL_PYTHON) for (const name of ['PROJ_DATA', 'PROJ_LIB', 'GDAL_DATA']) delete env[name];
   return env;
+}
+
+/**
+ * Runs Python code with `input` on its standard input. The input is a file:
+ * on macOS a piped input of some hundred kilobytes sometimes never reaches its
+ * end, and then both processes wait for each other.
+ */
+export function runGdalPython(code: string, input: string | Uint8Array): { status: number | null; stdout: Buffer; stderr: string } {
+  const dir = mkdtempSync(join(tmpdir(), 'olv-gdal-input-'));
+  const file = join(dir, 'input');
+  writeFileSync(file, input);
+  const fd = openSync(file, 'r');
+  try {
+    const r = spawnSync(GDAL_PYTHON, ['-I', '-c', code], { stdio: [fd, 'pipe', 'pipe'], env: gdalPythonEnv(), maxBuffer: 1 << 26, timeout: 120_000 });
+    return { status: r.status, stdout: r.stdout, stderr: r.error ? String(r.error) : r.stderr.toString() };
+  } finally {
+    closeSync(fd);
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 /**

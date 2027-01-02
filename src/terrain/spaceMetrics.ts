@@ -163,6 +163,12 @@ export interface SpaceMetrics {
   readonly planes: PlaneReport;
   /** Storey / level count from well-separated floor peaks (≥ ~2.2 m apart). */
   readonly storyCount: number;
+  /**
+   * How far a second floor-like surface lies above the lowest one, m. Present
+   * on an interior without a clear ceiling, where the number of levels is not
+   * determined and {@link storyCount} stays at 1.
+   */
+  readonly surfaceAboveM?: number;
   readonly quality: CaptureQuality;
   /**
    * The AUTHORITATIVE source-unit scale these figures were computed under,
@@ -211,6 +217,7 @@ export type SpaceNote =
   | { readonly code: 'close-surface' }
   | { readonly code: 'ceiling-approximate' }
   | { readonly code: 'ceiling-missing' }
+  | { readonly code: 'levels-undetermined' }
   | { readonly code: 'walls-estimate' }
   | { readonly code: 'open-object' }
   /** An object measured on a strided subset: its angular coverage comes from that subset. */
@@ -315,6 +322,12 @@ export interface SpaceMetricsParams {
   readonly maxSamples?: number;
   /** Footprint grid resolution (cells per axis). Default 48. */
   readonly gridN?: number;
+}
+
+/** The median of the `heights` within `reach` of `level`, or `level` when there are none. */
+function medianNear(heights: ArrayLike<number>, level: number, reach: number): number {
+  const near = Array.from(heights).filter((h) => Math.abs(h - level) <= reach).sort((a, b) => a - b);
+  return near[near.length >> 1] ?? level;
 }
 
 /** Vertical band (fraction of height) that counts as floor / ceiling. */
@@ -793,6 +806,9 @@ export function spaceMetrics(
   const rawStoreys = floors.length;
   const storyCount =
     spaceKind === 'interior' && !ceilingPresent ? Math.min(rawStoreys, 1) : rawStoreys;
+  // The surface above is still reported: under a pitched or open roof it can be a floor.
+  const stacked = spaceKind === 'interior' && rawStoreys > storyCount ? levelRanges(V, floors) : [];
+  const surfaceAboveM = stacked.length > 1 ? stacked[1].floorM - medianNear(V, floors[0], binW / 2) : undefined;
 
   // Across levels, the lowest floor and the highest ceiling belong to no one room.
   const multipleLevels = spaceKind === 'interior' && storyCount > 1;
@@ -869,6 +885,10 @@ export function spaceMetrics(
     } else {
       reasons.push('No clear ceiling captured yet: height and volume are unavailable until the top surface is scanned.');
       notes.push({ code: 'ceiling-missing' });
+      if (surfaceAboveM !== undefined) {
+        reasons.push('A second floor-like surface lies above the lowest one and no clear ceiling was found, so the number of levels was not determined. To measure one level, put a clip box around it.');
+        notes.push({ code: 'levels-undetermined' });
+      }
     }
     if (closeSurface) {
       reasons.push('Another broad surface lies a short way above the lowest one, as with a ground floor above outside ground, or a split level. Heights start at the lowest surface. To measure from the higher one, put a clip box around the part above it.');
@@ -896,6 +916,6 @@ export function spaceMetrics(
       ceilingAreaM2: ceilingPresent ? ceilCells * cellArea : null,
       wallCoveragePct, dominantWallDirections,
     },
-    storyCount, quality, linearUnit, ...onGrid, reasons, notes,
+    storyCount, ...(surfaceAboveM !== undefined ? { surfaceAboveM } : {}), quality, linearUnit, ...onGrid, reasons, notes,
   };
 }

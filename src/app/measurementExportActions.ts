@@ -20,6 +20,8 @@ import { creditsOfLayers } from '../model/sourceCredit';
 import { framesOfApp, resolveOwnerFrame, type AppFrameSource, type ExportFrame, type OwnerRef } from './measurementExportFrame';
 import { measurementsOwnedByActive, ownershipOf, partitionSessionWork, streamLayersOf, type OwnershipView } from './measurementOwnership';
 
+import { waitForExportSource } from './exportSourceWait';
+import type { DigestProgressUi } from './sessionSourceGate';
 import { activeScanBasisOf, type ActiveScanBasis } from './measurementScanHooks';
 import { appToast } from '../ui/panelChrome';
 import { extentOf, resolveLocalToLonLat, LonLatConversionError, type DataExtent } from '../export/lonLatMapper';
@@ -115,6 +117,8 @@ export interface MeasurementExportActionDeps {
   readonly refuse?: (message: string) => void;
   /** Shown after a write. Defaults to the app's toast line. */
   readonly notify?: (message: string) => void;
+  /** The load toast, which shows the wait for the source checksum. Absent: the wait shows nothing. */
+  readonly progress?: () => DigestProgressUi;
   /** Active scan's classification epoch (0 when none), for the report manifest. */
   readonly activeClassificationEpoch: () => number;
   /**
@@ -522,10 +526,15 @@ export async function exportMeasurementsFile(
     : deps.activeScanBasis
       ? deps.activeScanBasis()
       : activeScanBasisOf(geo.source, deps.activeClassificationEpoch());
+  // A figure below the step its own layer holds positions at is withheld.
+  const positionSteps = stepsOver(deps, layers);
   const exporter = await deps.loadMeasurementExport();
   const { measurementsToGeoJSON, measurementsToCsv, resolveExportDigests } = exporter;
   const credits = ownerLayers ? creditsOfLayers(ownerLayers) : undefined;
-  const digests = await resolveExportDigests(activeOnly ? geo.source : undefined, geo.crs);
+  const described = activeOnly ? geo.source : undefined;
+  const source = await waitForExportSource(described, deps.progress?.(), { kind: format, say: deps.notify ?? appToast().show });
+  if (!source) return;
+  const digests = await resolveExportDigests(described, geo.crs, undefined, undefined, source.digest);
   // From here on only the snapshot is read.
   const ctx: MeasurementExportContext = {
     toOutput: own
@@ -538,8 +547,7 @@ export async function exportMeasurementsFile(
     // The measurements' own layer up, never the scene's: a Y-up scan made
     // active must not zero a Z-up survey's heights.
     up,
-    // A figure below the step its own layer holds positions at is withheld.
-    positionSteps: stepsOver(deps, layers),
+    positionSteps,
     unitToMetres: owned ? owned.unitToMetres : snap.unitToMetres,
     verticalUnitToMetres: owned ? owned.verticalUnitToMetres : snap.verticalUnitToMetres,
     crsName: geo.crsName,
@@ -834,10 +842,13 @@ export async function exportMeasurementIntegrityReport(
   const geographic = owned.frame ? owned.frame.geographic : snap.geographicCrs;
   const verticalRefused = owned.frame ? owned.frame.verticalRefused : snap.verticalRefused;
   const verticalScaleInvalid = owned.frame ? owned.frame.verticalScaleInvalid : snap.verticalScaleInvalid;
+  const positionSteps = stepsOver(deps);
   const generatedAt = deps.now();
   const { integrityReportFile, resolveExportDigests, signReportText } = await deps.loadMeasurementReport();
   // The digest describes one source file; with several owning scans in one frame it is omitted.
-  const digests = await resolveExportDigests(geo.source, geo.crs);
+  const source = await waitForExportSource(geo.source, deps.progress?.(), { kind: 'integrity', say: deps.notify ?? appToast().show });
+  if (!source) return;
+  const digests = await resolveExportDigests(geo.source, geo.crs, undefined, undefined, source.digest);
   const scanName = geo.name ? deps.baseName(geo.name) : 'scan';
   const unread: [unreadOf?: MeasureSnapshot['unreadOf']] = snap.unreadOf ? [snap.unreadOf] : [];
   const f = integrityReportFile(
@@ -858,7 +869,7 @@ export async function exportMeasurementIntegrityReport(
     geographic,
     verticalRefused,
     verticalScaleInvalid,
-    stepsOver(deps),
+    positionSteps,
     ...unread,
   );
   const out = await textToWrite(f.text, deps, signReportText);
@@ -902,8 +913,9 @@ export async function collectMeasurementFindings(
     deps.refuse?.(`Not added as findings: ${up.refused.replace(/^Not exported: /, '')}`);
     return [];
   }
+  const positionSteps = stepsOver(deps);
   const { measurementsToFindings } = await deps.loadMeasurementReport();
-  return measurementsToFindings(own, up, unitToMetres, verticalUnitToMetres, { positionSteps: stepsOver(deps), geographic, unitsVerified, verticalRefused, verticalScaleInvalid, unreadOf: snap.unreadOf });
+  return measurementsToFindings(own, up, unitToMetres, verticalUnitToMetres, { positionSteps, geographic, unitsVerified, verticalRefused, verticalScaleInvalid, unreadOf: snap.unreadOf });
 }
 
 /**
@@ -955,7 +967,8 @@ export async function exportFindingsReport(
   const verticalScaleInvalid = deps.measure.verticalUnitInvalid === true;
   const crsKnown = deps.measure.crsKnown && !geographic;
   const { findingsReportFile, resolveExportDigests, signReportText } = await deps.loadMeasurementReport();
-  const digests = await resolveExportDigests(geo.source, geo.crs);
+  const source = await waitForExportSource(geo.source, deps.progress?.());
+  const digests = await resolveExportDigests(geo.source, geo.crs, undefined, undefined, source?.digest);
   const generatedAt = deps.now();
   const f = findingsReportFile(
     findings,

@@ -47,9 +47,9 @@ async function openLarge(page: Page, bytes: Uint8Array, place: string): Promise<
   await expect(page.locator('.olv-streaming-panel')).toContainText('Current view ready', { timeout: 120_000 });
 }
 
-/** What the page downloads when `press` runs. */
+/** What the page downloads when `press` runs. A point file comes with a .prj beside it, and either can be announced first. */
 async function download(page: Page, press: () => Promise<void>): Promise<string> {
-  const [file] = await Promise.all([page.waitForEvent('download', { timeout: 60_000 }), press()]);
+  const [file] = await Promise.all([page.waitForEvent('download', { predicate: (d) => !d.suggestedFilename().endsWith('.prj'), timeout: 60_000 }), press()]);
   return readFileSync((await file.path())!, 'utf8');
 }
 /** A file without the lines that hold the time it was written. */

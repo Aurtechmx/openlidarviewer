@@ -12,6 +12,7 @@ import { describe, it, expect } from 'vitest';
 import { buildTerrainReportPdf } from '../src/render/measure/terrainReportPdf';
 import type { AnalyseContoursResult } from '../src/terrain/contour/analyseContours';
 import { extractTextOps } from './pdfTextOps';
+import { drawn, expectWholeTitle } from './support/drawnLines';
 
 function readyResult(): AnalyseContoursResult {
   return {
@@ -121,6 +122,18 @@ describe('buildTerrainReportPdf', () => {
   it('builds a non-empty report for a Preview / datum-unknown scan', async () => {
     const bytes = await buildTerrainReportPdf(previewResult(), OPTS);
     expect(isPdf(bytes)).toBe(true);
+  });
+
+  it('keeps a scan name that is too long for one line at the smallest title size on the page', async () => {
+    const basename = `site-${'building-north-wing-'.repeat(8)}terrace-survey-clip`;
+    expectWholeTitle(await drawn(() => buildTerrainReportPdf(readyResult(), { ...OPTS, basename })), basename);
+  });
+
+  it('goes on to the next page with a scan name longer than one', async () => {
+    const basename = 'north-wing-'.repeat(700);
+    const lines = (await drawn(() => buildTerrainReportPdf(readyResult(), { ...OPTS, basename }))).filter((l) => l.size === 11 && l.text.length > 8 && basename.includes(l.text));
+    expect(lines.map((l) => l.text).join('')).toBe(basename);
+    for (const l of lines) expect(l.y).toBeGreaterThan(40);
   });
 
   it('accepts a pre-built content object', async () => {

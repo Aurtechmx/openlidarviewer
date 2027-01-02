@@ -4,7 +4,8 @@
  * Section 12 of the developer manual shows where an analysis module is
  * registered. The function and file it names must exist, and the shipped
  * registrations it copies must match the code, so moving the registry
- * without updating the manual fails here.
+ * without updating the manual fails here. The table of runtime dependencies
+ * lists the ones of package.json.
  */
 import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
@@ -55,5 +56,14 @@ describe('developer manual: registering an analysis module', () => {
 
   it('does not send the reader to main.ts', () => {
     expect(section).not.toMatch(/main\.ts/);
+  });
+});
+
+describe('developer manual: runtime dependencies', () => {
+  it('lists every one of package.json and no other', () => {
+    const pkg = JSON.parse(readFileSync(repo('package.json'), 'utf8')) as { dependencies: Record<string, string> };
+    const table = manual.slice(manual.indexOf('- Runtime dependencies, as `package.json` lists them:')).split('\n- ')[0]!;
+    const listed = [...table.matchAll(/^ {2}\| `([^`]+)` \|/gm)].map((m) => m[1]!);
+    expect(listed.sort()).toEqual(Object.keys(pkg.dependencies).sort());
   });
 });

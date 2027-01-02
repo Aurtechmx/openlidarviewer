@@ -940,7 +940,7 @@ export class Viewer {
       // The configured world up, not a hardcoded [0,0,1]: a Y-up phone scan
       // gets cut along the wrong axis otherwise.
       worldUp: (): Vec3 => this._measure.worldUp, // the scene's, or the measurement's own layer's while it samples
-      streamingCoverage: () => this._streamingCoverage(), streamingPointFormat: () => this._streaming?.cloud.pointFormat, streamingSourceId: () => (this._streaming ? `${STREAMING_SOURCE_ID}:${this._streaming.cloud.name}` : STREAMING_SOURCE_ID), streamingLayerId: () => streamIdOf(this._streaming?.cloud),
+      streamingCoverage: () => this._streamingCoverage(), streamingPointFormat: () => this._streaming?.cloud.pointFormat, streamingSourceId: () => (this._streaming ? `${STREAMING_SOURCE_ID}:${this._streaming.cloud.name}` : STREAMING_SOURCE_ID), streamingLayerId: () => streamIdOf(this._streaming?.cloud), streamingTruncation: () => this._streaming?.cloud.truncation ?? null,
     });
     this._measure.setProfileSampler((a, b, opts) => this.profileSeam.sampleSeries(a, b, opts)); this._measure.profileChartRefusal = (on, apart) => this._workRefusal('profile', on, apart); this._measure.volumeRefusal = (on, apart) => this._workRefusal('volume', on, apart); this._measure.scanUnplaced = () => [...this._clouds.values()].some(awaitsPlace); this._measure.heldFileRead = () => this.profileSeam.fileRead()?.record ?? null;
     // Volume sampler: it reads the clouds for work drawn on the layers `on`, or the
@@ -3939,7 +3939,7 @@ export class Viewer {
   async exportImage(
     mode: ExportMode,
     options: ExportOptions = {},
-    classScopeStamp = '',
+    classScopeStamp = '', onCapture?: () => void,
   ): Promise<ExportResult> {
     const adapter = this._buildExportAdapter(); // LIVE closures: snapshots NOTHING (gate: exportImageAction)
     const studio = await loadExportStudio();
@@ -3951,7 +3951,7 @@ export class Viewer {
         camera: this._camera,
         canvas: this._canvas,
         adapter,
-        classScopeStamp, // empty when nothing is hidden
+        classScopeStamp, onCapture, // the stamp is empty when nothing is hidden
       },
       options,
     )));

@@ -13,6 +13,7 @@
  * a clip that keeps every point, returns the original cloud unchanged (no copy).
  */
 
+import { carryMeshUp } from '../../model/meshUp';
 import { inheritSource } from '../../model/sourceCredit';
 import { PointCloud } from '../../model/PointCloud';
 import { sourcePositions } from '../../model/pointFrames';
@@ -143,5 +144,5 @@ export function subsetCloud(cloud: PointCloud, keep: Uint32Array): PointCloud {
   }
   // Codes a reopened file said were edited by hand stay so in the subset.
   if (classification && cloud.classMark.edited) subset.markClassesEdited();
-  return subset;
+  return carryMeshUp(subset, cloud);
 }
