@@ -218,6 +218,14 @@ export async function loadObj(buffer: ArrayBuffer, name = 'cloud.obj'): Promise<
   const order = meshPositions.length === 0 ? Int32Array.from({ length: records.vertices.length / 3 }, (_, i) => i) : records.refs;
   const colour = resolved ? pointColours(records.colours, order) : null;
 
+  // A file can hold loose vertices beside its faces, as a scan with a few drawn surfaces does.
+  const used = new Set(meshPositions.length > 0 ? records.refs : []);
+  const loose = used.size > 0 ? records.vertices.length / 3 - used.size : 0;
+  const unused = loose > 0
+    ? `${loose.toLocaleString('en-US')} of ${(records.vertices.length / 3).toLocaleString('en-US')} vertices belong to no face, line or point record and were not read. `
+      + 'To open them all, remove those records from the file.'
+    : undefined;
+
   // Drop unplaceable vertices (a short or non-numeric `v` record parses to
   // NaN), then recentre about a floored-min origin.
   const clean = sanitizeAndRecenter(global, colour ? { colors: colour.colors, attributeInvalid: colour.invalid } : {});
@@ -237,6 +245,6 @@ export async function loadObj(buffer: ArrayBuffer, name = 'cloud.obj'): Promise<
     origin: clean.origin,
     sourceFormat: 'obj',
     name,
-    metadata: withUpReading(positions, withLoadWarning(sourceFloat32 ? { sourceFloat32 } : undefined, clean.warning)),
+    metadata: withUpReading(positions, withLoadWarning(withLoadWarning(sourceFloat32 ? { sourceFloat32 } : undefined, unused), clean.warning)),
   });
 }

@@ -35,7 +35,7 @@ import {
   type DecodeContext,
 } from '../lasDecodeShared';
 import { getLazPerf } from '../lazDecode';
-import { readLazChunkTable, type LazChunkRange } from './lazChunkTable';
+import { lazRecordsPastCount, readLazChunkTable, type LazChunkRange } from './lazChunkTable';
 import {
   MAX_DECODED_ALLOCATION_BYTES,
   MAX_DECODE_PEAK_BYTES,
@@ -184,8 +184,8 @@ export interface ChunkedLazSource {
   readonly header: LasHeader;
   /** What the chunks read so far show of the marks in the records; settled after a whole pass. */
   readonly marks: TileMarks;
-  /** Set when the header bounds were not trusted. */
-  readonly originWarning?: string;
+  /** What the load says about the header. */
+  readonly headerWarning?: string;
 }
 
 /**
@@ -225,6 +225,7 @@ export async function openChunkedLazSource(
   // The whole-file loader's origin rule: the floored header minimum, or the
   // floored record 0 when the header bounds do not enclose it.
   const choice = lasOriginFor(header, await lazRecord0(range, header, probe, options.signal));
+  const past = await lazRecordsPastCount(header, await range.readRange(0, Math.min(size, header.offsetToPointData), options.signal), range, options.signal);
   const origin: [number, number, number] = options.origin ?? choice.origin;
   const ctx = decodeContext(header, origin);
   const schema = tileSchemaForHeader(header.pointFormat, ctx);
@@ -293,7 +294,7 @@ export async function openChunkedLazSource(
     },
   };
 
-  return { source, schema, recordBytes, pointCount: header.pointCount, origin, header, marks, originWarning: choice.warning };
+  return { source, schema, recordBytes, pointCount: header.pointCount, origin, header, marks, headerWarning: [choice.warning, past?.warning].filter(Boolean).join(' ') || undefined };
 }
 
 /** Decode one chunk out of the already-read window span into a packed batch. */

@@ -14,6 +14,7 @@
  * are the ones a full load of the file gives it, and the cloud is built by
  * {@link lasCropCloud} with the same metadata, declarations and sanitising.
  */
+import { boundLasRecords, lasRecordsToRead } from './lasRecordsPastCount';
 import { parseLasHeader, assertReadableLaszipVlr, type LasHeader } from './lasHeader';
 import { attachEvlrCrs, getLazPerf, lasCropCloud, readLasHead } from './loadLas';
 import {
@@ -181,7 +182,8 @@ export async function readLasFileCrop(o: LasFileCropOptions): Promise<LasFileCro
   const laz = findLaszipVlr(head) !== null;
   if (laz) assertReadableLaszipVlr(head, o.name);
   const len = header.pointDataRecordLength;
-  const total = laz ? header.pointCount : Math.min(header.pointCount, Math.max(0, Math.floor((file.size - header.offsetToPointData) / len)));
+  if (!laz) await boundLasRecords(header, file.size, async (offset, length) => file.slice(offset, offset + length).arrayBuffer());
+  const total = laz ? header.pointCount : lasRecordsToRead(header, file.size);
   const facts: FileFacts = { maxRgb: 0, exact: true, notFlag: 0 };
   const keepTest = (part: RawPoints, n: number, push: (j: number) => void): void => {
     const p = part.positions;

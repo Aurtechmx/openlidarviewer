@@ -34,6 +34,7 @@ import type { RangeSource } from '../range/RangeSource';
 import { parseLasHeader, type LasHeader } from '../lasHeader';
 import { ArithmeticDecoder, IntegerDecompressor } from './arithmeticCoder';
 import { LoadError } from '../loadErrors';
+import { lowCountWarning, noCountError, type RecordsPastCount } from '../lasRecordsPastCount';
 import { assertCountIsInteger, minLazChunkBytes } from '../validateCount';
 import {
   MAX_CHUNK_POINTS,
@@ -362,6 +363,67 @@ export function assertLazPointCount(buffer: ArrayBuffer, header: LazCountHeader,
   return {
     offset: tableOffset,
     last: { byteOffset: start, byteLength: end - start, pointCount: points, firstPointIndex: held - points },
+  };
+}
+
+/**
+ * The points a LAZ holds past its declared count, or null when there are none
+ * or its chunk table cannot say. A chunk of formats 6 to 10 stores its own
+ * count. For the other formats only the chunks say it, so a full last chunk
+ * past the count is found and a part of one is not. Throws when the header
+ * declares no points over chunks that hold some.
+ *
+ * `head` holds the public header and the VLRs.
+ */
+export async function lazRecordsPastCount(header: LazCountHeader, head: ArrayBuffer, range: RangeSource, signal?: AbortSignal): Promise<RecordsPastCount | null> {
+  const declared = header.pointCount;
+  const vlr = findLaszipVlr(head);
+  if (!vlr || (vlr.compressor !== 2 && vlr.compressor !== 3) || vlr.chunkSize === 0) return null;
+  const size = await range.size();
+  const chunksStart = header.offsetToPointData + 8;
+  if (chunksStart + 8 > size) return null;
+  const view = async (at: number, bytes: number): Promise<DataView> => new DataView(await range.readRange(at, Math.min(bytes, size - at), signal));
+  let table = Number((await view(header.offsetToPointData, 8)).getBigInt64(0, true));
+  if (table === -1) table = Number((await view(size - 8, 8)).getBigInt64(0, true));
+  if (!(table >= chunksStart && table + 8 <= size)) return null;
+  const tableHead = await view(table, 8);
+  const listed = tableHead.getUint32(4, true);
+  if (tableHead.getUint32(0, true) !== 0 || listed === 0 || listed > MAX_CHUNKS) return null;
+  const variable = vlr.chunkSize === VARIABLE_CHUNK_SIZE;
+  const layered = isLayered(vlr, header.pointFormat);
+  if (!variable && !layered && listed <= Math.ceil(declared / vlr.chunkSize)) return null;
+
+  const least = minLazChunkBytes(header.pointFormat, header.pointDataRecordLength, layered);
+  const body = await view(table + 8, listed * 12 + 1024);
+  const { startDeltas, countDeltas } = decodeChunkDeltas(new Uint8Array(body.buffer), listed, variable);
+  let held = 0;
+  let start = chunksStart;
+  let last: { at: number; bytes: number } | null = null;
+  for (let i = 0; i < listed; i++) {
+    const bytes = startDeltas[i];
+    if (start + bytes > table) return null;
+    if (bytes >= least) {
+      const points = countDeltas ? countDeltas[i] : vlr.chunkSize;
+      if (points > MAX_CHUNK_POINTS) return null;
+      held += points;
+      last = { at: start, bytes };
+    }
+    start += bytes;
+  }
+  if (!last) return null;
+  let atLeast = false;
+  if (!variable) {
+    const stored = layered ? storedPoints(await view(last.at, least), 0, last.bytes, header.pointDataRecordLength, least) : 0;
+    atLeast = !(stored > 0 && stored <= vlr.chunkSize);
+    // A writer that is given no more points can still close a chunk of a few bytes.
+    const some = last.bytes > 2 * least + 64 ? 1 : 0;
+    held += (atLeast ? some : stored) - vlr.chunkSize;
+  }
+  if (held <= declared) return null;
+  if (declared === 0) throw noCountError('LAZ', `its chunks hold ${atLeast ? 'at least ' : ''}${held.toLocaleString('en-US')}`);
+  return {
+    truncation: { read: declared, declared: held, lowCount: true, ...(atLeast ? { atLeast } : {}) },
+    warning: lowCountWarning('LAZ', declared, held, atLeast),
   };
 }
 

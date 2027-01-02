@@ -11,6 +11,7 @@
  *
  * Runs on the calling thread; the caller yields between parts.
  */
+import { boundLasRecords, lasRecordsToRead } from './lasRecordsPastCount';
 import { parseLasHeader, assertReadableLaszipVlr, type LasHeader } from './lasHeader';
 import { attachEvlrCrs, getLazPerf, readLasHead } from './loadLas';
 import { findLaszipVlr, readLazChunkTable } from './heavy/lazChunkTable';
@@ -75,8 +76,8 @@ export async function walkLasRecords(
   let read = 0;
 
   if (!compressed) {
-    const available = Math.max(0, Math.floor((file.size - header.offsetToPointData) / len));
-    const total = Math.min(declared, available);
+    await boundLasRecords(header, file.size, async (offset, length) => file.slice(offset, offset + length).arrayBuffer());
+    const total = lasRecordsToRead(header, file.size);
     const per = Math.max(1, Math.floor((opts.partBytes ?? LAS_WALK_PART_BYTES) / len));
     for (let first = 0; first < total; first += per) {
       opts.signal?.throwIfAborted();

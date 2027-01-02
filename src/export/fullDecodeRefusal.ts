@@ -5,6 +5,7 @@
  * strided, truncated or short decode is refused the same way in each.
  */
 
+import type { Truncation } from '../io/truncation';
 import { compactPointCount } from '../terrain/datasetIntelligence';
 
 /**
@@ -18,7 +19,7 @@ export function fullDecodeRefusal(cloud: {
   readonly pointCount: number;
   readonly loadStride?: number;
   readonly declaredPointCount?: number;
-  readonly metadata?: { readonly truncation?: { readonly read: number; readonly declared: number } } | null;
+  readonly metadata?: { readonly truncation?: Truncation } | null;
 }): string | null {
   const stride = cloud.loadStride ?? 1;
   if (stride > 1) {
@@ -26,6 +27,9 @@ export function fullDecodeRefusal(cloud: {
     return `The full-resolution re-decode read ${compactPointCount(cloud.pointCount)}${of} points (one record in ${stride}) to fit memory, so nothing was exported.`;
   }
   const t = cloud.metadata?.truncation;
+  if (t?.lowCount) {
+    return `The file's header declares fewer points than the file holds, and only ${compactPointCount(t.read)} were read, so nothing was exported as the full file.`;
+  }
   if (t && t.read < t.declared) {
     return `The source file ends after ${compactPointCount(t.read)} of its ${compactPointCount(t.declared)} declared points, so nothing was exported as the full file.`;
   }

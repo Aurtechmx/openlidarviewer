@@ -38,8 +38,8 @@ export interface SlicedLasSource {
   readonly origin: [number, number, number];
   /** What the batches read so far show of the marks in the records; settled after a whole pass. */
   readonly marks: TileMarks;
-  /** Set when the header bounds were not trusted. */
-  readonly originWarning?: string;
+  /** What the load says about the header. */
+  readonly headerWarning?: string;
 }
 
 /**
@@ -87,7 +87,7 @@ export async function openSlicedLasSource(
     complete: opened.complete,
     origin: opened.origin,
     marks,
-    originWarning: opened.originWarning,
+    headerWarning: opened.headerWarning,
   };
 }
 

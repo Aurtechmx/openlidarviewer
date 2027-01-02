@@ -114,6 +114,10 @@ export class LocalOocIndexerClient {
         cleanup();
         reject(new Error(event.message || 'out-of-core indexer worker failed'));
       };
+      worker.onmessageerror = (): void => {
+        cleanup();
+        reject(new Error('out-of-core indexer worker failed'));
+      };
       worker.postMessage({
         type: 'digest',
         file: request.file,

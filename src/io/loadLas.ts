@@ -41,6 +41,7 @@ import type { LasHeader } from './lasHeader';
 import { classMarkOf, type OlvDeclaration } from './olvDeclaration';
 import { largestInBox, statedFloat32Step } from './statedSourceStep';
 import { lasOriginFor, lasRecord0, type LasOriginChoice } from './lasDataOrigin';
+import { assertLasCountWritten, boundLasRecords, lasRecordsToRead, recordsPastCount } from './lasRecordsPastCount';
 import { holdsPointTime, lasSpectral } from './sourceSpectral';
 import { FLAG_NOT_A_FLAG, GPS_TIME_VALID_FIELD, INTENSITY_VALID_FIELD, RGB_VALID_FIELD, flagOf, flaggedMeasured, maskFromFlags } from './lasExtraBytes';
 import { minimumRecordLength } from '../lasSemantics';
@@ -94,7 +95,7 @@ function decodeLas(
   // more points than the file contains would otherwise read past the buffer
   // and throw an opaque RangeError partway through the decode. The caller
   // records the shortfall as a truncation.
-  const count = recordsHeld(buffer, header);
+  const count = lasRecordsToRead(header, buffer.byteLength);
   // A header that declares points behind a body holding not one whole record
   // (an inflated record length, or an offset at the end of the file) has
   // nothing to clamp to: refuse it rather than report an empty cloud.
@@ -120,13 +121,6 @@ function decodeLas(
   }
   finalizeRawColors(out); // narrow staged 16-bit RGB once, per-file
   return out;
-}
-
-/** Whole point records the body holds, capped at the declared count. */
-function recordsHeld(buffer: ArrayBuffer, header: LasHeader): number {
-  const len = header.pointDataRecordLength;
-  const available = len > 0 ? Math.floor((buffer.byteLength - header.offsetToPointData) / len) : 0;
-  return Math.min(header.pointCount, Math.max(0, available));
 }
 
 /**
@@ -225,8 +219,9 @@ export async function loadLas(
   let truncation: Truncation | undefined;
   let choice: LasOriginChoice;
   let fileValidity: FileValidity | undefined;
+  let countWarning: string | undefined;
   const toCloud = (raw: RawPoints): PointCloud =>
-    cloudFromRaw(raw, header, choice.origin, sourceFormat, name, stride, truncation, choice.warning, fileValidity);
+    cloudFromRaw(raw, header, choice.origin, sourceFormat, name, stride, truncation, [choice.warning, countWarning], fileValidity);
 
   let raw: RawPoints;
   if (sourceFormat === 'laz') {
@@ -234,8 +229,10 @@ export async function loadLas(
     assertReadableLaszipVlr(buffer, name);
     // Bound the declared count by the file's chunks before any decoder,
     // worker or output array is set up for it.
-    const { assertLazPointCount } = await import('./heavy/lazChunkTable');
+    const { assertLazPointCount, lazRecordsPastCount } = await import('./heavy/lazChunkTable');
     assertLazPointCount(buffer, header, 'LAZ');
+    const past = await lazRecordsPastCount(header, buffer, new ArrayBufferRangeSource(buffer));
+    if (past) ({ truncation, warning: countWarning } = past);
     // Origin from the floored header min, or from record 0 when the header
     // bounds do not enclose it — known before decoding, so records are
     // converted straight into local coordinates.
@@ -259,10 +256,15 @@ export async function loadLas(
     raw = pooled ?? (await decodeLaz(buffer, header, origin, stride, onProgress, pointSemantics));
     fileValidity = walkedValidity(raw);
   } else {
+    const read = bufferRangeReader(buffer);
+    await boundLasRecords(header, buffer.byteLength, read);
+    await assertLasCountWritten(header, buffer.byteLength, read);
     choice = lasOriginFor(header, lasRecord0(buffer, header));
     raw = decodeLas(buffer, header, choice.origin, stride, onProgress, pointSemantics);
-    const held = recordsHeld(buffer, header);
+    const held = lasRecordsToRead(header, buffer.byteLength);
     if (held < header.pointCount) truncation = { read: held, declared: header.pointCount };
+    const past = await recordsPastCount(header, buffer.byteLength, read);
+    if (past) ({ truncation, warning: countWarning } = past);
     // A sample cannot show a validity field is a flag; the whole body is here, so read it.
     if (Math.floor(stride) > 1) fileValidity = fileValidityOf(buffer, header, held);
   }
@@ -432,9 +434,11 @@ export async function loadLazFromFile(
   const { lazRecord0 } = await import('./heavy/lazRecord0');
   const choice = lasOriginFor(header, await lazRecord0(counted, header, head));
   const origin = choice.origin;
+  const { lazRecordsPastCount } = await import('./heavy/lazChunkTable');
+  const past = await lazRecordsPastCount(header, head, counted);
   // Both decodes below read every record, so a sample carries the whole file's validity evidence.
   const toCloud = (raw: RawPoints): PointCloud =>
-    cloudFromRaw(raw, header, origin, 'laz', name, stride, undefined, choice.warning, walkedValidity(raw));
+    cloudFromRaw(raw, header, origin, 'laz', name, stride, past?.truncation, [choice.warning, past?.warning], walkedValidity(raw));
   // Untrusted bounds cannot frame the preview either.
   const frame = choice.boundsTrusted ? previewFrame(header, origin) : undefined;
   let expectedPoints = header.pointCount;
@@ -517,10 +521,12 @@ export async function loadLasFromFile(
   const header = parseLasHeader(head);
   await attachEvlrCrs(header, head, async (offset, length) => file.slice(offset, offset + length).arrayBuffer(), file.size);
 
+  const read = async (offset: number, length: number): Promise<ArrayBuffer> => file.slice(offset, offset + length).arrayBuffer();
+  await boundLasRecords(header, file.size, read);
+  await assertLasCountWritten(header, file.size, read);
   const recordLength = header.pointDataRecordLength;
   const pointsOffset = header.offsetToPointData;
-  const available = recordLength > 0 ? Math.floor((file.size - pointsOffset) / recordLength) : 0;
-  const count = Math.min(header.pointCount, Math.max(0, available));
+  const count = lasRecordsToRead(header, file.size);
   if (header.pointCount > 0 && count === 0) {
     throw new LoadError(
       'malformed-file',
@@ -557,8 +563,9 @@ export async function loadLasFromFile(
     if (onProgress && (b + 1) % reportEvery === 0) onProgress(decodingUpdate(b + 1, total));
   }
   finalizeRawColors(out);
-  const truncation = count < header.pointCount ? { read: count, declared: header.pointCount } : undefined;
-  return cloudFromRaw(out, header, choice.origin, 'las', name, stride, truncation, choice.warning);
+  const past = await recordsPastCount(header, file.size, read);
+  const truncation = past?.truncation ?? (count < header.pointCount ? { read: count, declared: header.pointCount } : undefined);
+  return cloudFromRaw(out, header, choice.origin, 'las', name, stride, truncation, [choice.warning, past?.warning]);
 }
 
 /** Which file a LAZ load read, what it read of it, and which decoder produced it. */
@@ -739,7 +746,7 @@ function cloudFromRaw(
   name: string,
   stride: number,
   truncation?: Truncation,
-  originWarning?: string,
+  headerWarnings: readonly (string | undefined)[] = [],
   fileValidity?: FileValidity,
   crop = false,
 ): PointCloud {
@@ -822,7 +829,8 @@ function cloudFromRaw(
       ? { classMark: classMarkOf(classOrigin) }
       : {}),
     metadata: withDeclaredHistory(truncated(
-      withLoadWarning(withLoadWarning(withValidityMeaning(lasMetadata(header, raw.rgbDepth ?? null, extraWidth(header), pointTime), validity), originWarning), clean.warning),
+      [...headerWarnings, clean.warning].reduce<CloudMetadata | undefined>(
+        (m, w) => withLoadWarning(m, w), withValidityMeaning(lasMetadata(header, raw.rgbDepth ?? null, extraWidth(header), pointTime), validity)),
       truncation,
     ), declared, clean.attributes.classification !== undefined),
   });
@@ -838,7 +846,7 @@ export function lasCropCloud(
   raw: RawPoints, header: LasHeader, origin: [number, number, number], sourceFormat: 'las' | 'laz', name: string,
   notFlag: readonly string[],
 ): PointCloud {
-  return cloudFromRaw(raw, header, origin, sourceFormat, name, 1, undefined, undefined, { notFlag }, true);
+  return cloudFromRaw(raw, header, origin, sourceFormat, name, 1, undefined, [], { notFlag }, true);
 }
 
 /** Metadata naming the validity fields not read as flags, so an export declares them again. */

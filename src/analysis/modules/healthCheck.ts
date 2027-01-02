@@ -1,6 +1,7 @@
 import type { AnalysisModule, AnalysisResult, AnalysisRow } from '../ModuleApi';
 import type { PointCloud } from '../../model/PointCloud';
 import { sourcePositions } from '../../model/pointFrames';
+import { truncationOf } from '../../io/truncation';
 import { medianOf, sortedValueAt } from './orderStatistic';
 import { isWithheld } from '../../science/withheldPolicy';
 import { alignedFlags } from '../../science/withheldCounts';
@@ -129,6 +130,14 @@ function checkDeclaredVsDecoded(cloud: PointCloud): AnalysisRow {
   // The count decoded from the file — not `pointCount`, which a downsampled
   // cloud would report as the reduced count and falsely flag as a mismatch.
   const decoded = cloud.decodedPointCount ?? cloud.pointCount;
+  const short = truncationOf(cloud);
+  if (short?.lowCount) {
+    return {
+      label,
+      value: `The header declares fewer points than the file holds: ${fmtCount(short.read)} of ${short.atLeast ? 'at least ' : ''}${fmtCount(short.declared)} read`,
+      status: 'warn',
+    };
+  }
   if (cloud.declaredPointCount === undefined) {
     return { label, value: `${fmtCount(decoded)} decoded (no declared count)`, status: 'info' };
   }

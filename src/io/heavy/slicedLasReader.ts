@@ -20,6 +20,7 @@
 import type { RangeSource } from '../range/RangeSource';
 import { parseLasHeader, pointFormatHasRgb, type LasHeader } from '../lasHeader';
 import { lasOriginFor, recordWorld } from '../lasDataOrigin';
+import { assertLasCountWritten, boundLasRecords, lasRecordsToRead, recordsPastCount } from '../lasRecordsPastCount';
 import {
   allocRawPoints,
   decodeContext,
@@ -85,8 +86,8 @@ export interface SlicedLasOpen {
   readonly origin: [number, number, number];
   /** False when the header min/max do not enclose record 0 (see {@link lasOriginFor}). */
   readonly boundsTrusted: boolean;
-  /** Set when the header bounds were not trusted; a load warning to surface. */
-  readonly originWarning?: string;
+  /** What the load says about the header: bounds that were not trusted, or records past the declared count. */
+  readonly headerWarning?: string;
   /** Read one batch of `count` records starting at `firstPointIndex`. */
   readBatch(firstPointIndex: number, count: number): Promise<SlicedLasBatch>;
   /** Iterate every batch in file order. */
@@ -104,13 +105,12 @@ export async function openSlicedLas(
   const size = await range.size();
   const head = await range.readRange(0, Math.min(size, MAX_HEAD_BYTES), options.signal);
   const header = parseLasHeader(head);
+  const read = (offset: number, length: number): Promise<ArrayBuffer> => range.readRange(offset, length, options.signal);
+  await boundLasRecords(header, size, read);
+  await assertLasCountWritten(header, size, read);
 
   const recordLength = header.pointDataRecordLength;
-  const capacity =
-    size > header.offsetToPointData
-      ? Math.floor((size - header.offsetToPointData) / recordLength)
-      : 0;
-  const readablePointCount = Math.min(header.pointCount, capacity);
+  const readablePointCount = lasRecordsToRead(header, size);
   const declaredPointCount = header.pointCount;
   const complete = readablePointCount >= declaredPointCount;
 
@@ -125,6 +125,7 @@ export async function openSlicedLas(
     if (bytes.byteLength >= 12) record0 = recordWorld(new DataView(bytes), 0, header);
   }
   const choice = lasOriginFor(header, record0);
+  const past = await recordsPastCount(header, size, read);
   const origin: [number, number, number] = options.origin ?? choice.origin;
   const ctx = decodeContext(header, origin);
   const hasColor = pointFormatHasRgb(header.pointFormat);
@@ -185,7 +186,7 @@ export async function openSlicedLas(
     complete,
     origin,
     boundsTrusted: choice.boundsTrusted,
-    originWarning: choice.warning,
+    headerWarning: [choice.warning, past?.warning].filter(Boolean).join(' ') || undefined,
     readBatch,
     batches,
   };

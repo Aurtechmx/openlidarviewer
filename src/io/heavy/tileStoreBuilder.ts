@@ -107,7 +107,7 @@ export async function buildTileStoreFromLas(
   const { manifestJson, hierarchy } = buildTileStore(index, { ...las.schema, marks: las.marks.held }, las.origin, {
     declaredPointCount: las.declaredPointCount,
     complete: las.complete,
-    loadWarning: las.originWarning,
+    loadWarning: las.headerWarning,
   });
 
   if (options.sink) {
@@ -152,7 +152,7 @@ export async function buildTileStoreFromLaz(
   const { manifestJson, hierarchy } = buildTileStore(index, { ...laz.schema, marks: laz.marks.held }, laz.origin, {
     declaredPointCount: index.pointCount,
     complete: true,
-    loadWarning: laz.originWarning,
+    loadWarning: laz.headerWarning,
   });
 
   if (options.sink) {
